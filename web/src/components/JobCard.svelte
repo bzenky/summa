@@ -51,6 +51,7 @@
 
   img {
     flex: none;
+    align-self: center;
     width: 160px;
     height: 90px;
     object-fit: cover;
