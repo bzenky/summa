@@ -1,0 +1,129 @@
+<script lang="ts">
+  import type { Job } from '../lib/api';
+  import { formatDate, formatDuration, jobTitle, thumbnail } from '../lib/format';
+  import Progress from './Progress.svelte';
+  import StatusBadge from './StatusBadge.svelte';
+
+  let { job }: { job: Job } = $props();
+
+  const active = $derived(job.status === 'queued' || job.status === 'running');
+  const preview = $derived(job.summary?.topics.slice(0, 3).map((t) => t.title) ?? []);
+</script>
+
+<li class="card">
+  <img src={thumbnail(job.video_id)} alt="" width="160" height="90" loading="lazy" />
+  <div class="body">
+    <h3><a href="/video/?id={job.id}">{jobTitle(job)}</a></h3>
+    <p class="meta muted">
+      <StatusBadge status={job.status} />
+      {#if job.duration_s != null}<span>{formatDuration(job.duration_s)}</span>{/if}
+      <span>{formatDate(job.created_at)}</span>
+    </p>
+    {#if active}
+      <Progress {job} />
+    {:else if job.status === 'failed'}
+      <p class="error clip">{job.error}</p>
+    {:else if job.status === 'no_captions'}
+      <p class="muted">No captions available</p>
+    {/if}
+    {#if preview.length && !active}
+      <ul class="preview">
+        {#each preview as title}<li>{title}</li>{/each}
+      </ul>
+    {/if}
+  </div>
+</li>
+
+<style>
+  .card {
+    display: flex;
+    gap: 1rem;
+    padding: 0.75rem;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    list-style: none;
+    position: relative;
+  }
+
+  img {
+    flex: none;
+    width: 160px;
+    height: 90px;
+    object-fit: cover;
+    border-radius: 6px;
+    background: var(--surface-2);
+  }
+
+  .body {
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 0.35rem;
+  }
+
+  h3 {
+    margin: 0;
+    font-size: 1rem;
+    line-height: 1.3;
+  }
+
+  h3 a {
+    color: var(--text);
+    text-decoration: none;
+  }
+
+  /* The whole card is the click target. */
+  h3 a::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+  }
+
+  .meta {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.6rem;
+    margin: 0;
+    font-size: 0.85rem;
+  }
+
+  p {
+    margin: 0;
+  }
+
+  .clip {
+    overflow: hidden;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+    -webkit-box-orient: vertical;
+    font-size: 0.9rem;
+  }
+
+  .preview {
+    margin: 0;
+    padding: 0;
+    color: var(--muted);
+    font-size: 0.88rem;
+  }
+
+  .preview li {
+    list-style: none;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  @media (max-width: 34rem) {
+    .card {
+      flex-direction: column;
+    }
+    img {
+      width: 100%;
+      height: auto;
+      aspect-ratio: 16 / 9;
+    }
+  }
+</style>

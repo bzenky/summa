@@ -107,3 +107,18 @@ def test_long_transcript_splits_even_when_context_is_large():
     merges = [c for c in calls if "consecutive parts of one video" in c]
     assert len(calls) >= 3 and merges == [calls[-1]]
     assert "Part 1 (00:00 to " in calls[-1] and "Part 2 (" in calls[-1]
+
+
+def test_progress_labels_for_single_pass():
+    labels = []
+    summarize([Segment(0, "hi")], None, settings(), client_for(lambda r: reply()), labels.append)
+    assert labels == ["Summarizing"]
+
+
+def test_progress_labels_for_parts_then_writing():
+    labels = []
+    segs = [Segment(i * 40, "word " * 200) for i in range(20)]
+    summarize(segs, "T", settings(num_ctx=3000 + 1500), client_for(lambda r: reply()), labels.append)
+    n = len(labels) - 1
+    assert n > 1
+    assert labels == [f"Summarizing part {i} of {n}" for i in range(1, n + 1)] + ["Writing summary"]

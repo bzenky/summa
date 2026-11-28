@@ -26,6 +26,7 @@ CREATE TABLE IF NOT EXISTS jobs (
     duration_s INTEGER,
     status TEXT NOT NULL CHECK(status IN ({", ".join(f"'{s.value}'" for s in Status)})),
     error TEXT,
+    progress TEXT,
     result_json TEXT,
     model TEXT,
     created_at TEXT,
@@ -43,6 +44,7 @@ class Job:
     duration_s: int | None
     status: Status
     error: str | None
+    progress: str | None
     summary: Summary | None
     model: str | None
     created_at: str
@@ -59,6 +61,7 @@ class Job:
             duration_s=row["duration_s"],
             status=Status(row["status"]),
             error=row["error"],
+            progress=row["progress"],
             summary=Summary.from_json(raw) if raw else None,
             model=row["model"],
             created_at=row["created_at"],
@@ -77,6 +80,9 @@ class Store:
         with self._conn() as conn:
             conn.execute("PRAGMA journal_mode=WAL")
             conn.execute(_SCHEMA)
+            columns = {row["name"] for row in conn.execute("PRAGMA table_info(jobs)")}
+            if "progress" not in columns:
+                conn.execute("ALTER TABLE jobs ADD COLUMN progress TEXT")
 
     @contextmanager
     def _conn(self):
@@ -132,8 +138,15 @@ class Store:
                 (meta.title, meta.duration_s, _now(), job_id),
             )
 
+    def set_progress(self, job_id: int, label: str) -> None:
+        with self._conn() as conn:
+            conn.execute(
+                "UPDATE jobs SET progress=?, updated_at=? WHERE id=? AND status='running'",
+                (label, _now(), job_id),
+            )
+
     def _set_status(self, job_id: int, status: Status, **fields) -> None:
-        columns = {"status": status.value, "updated_at": _now(), **fields}
+        columns = {"status": status.value, "updated_at": _now(), "progress": None, **fields}
         assignments = ", ".join(f"{c}=?" for c in columns)
         with self._conn() as conn:
             conn.execute(f"UPDATE jobs SET {assignments} WHERE id=?", (*columns.values(), job_id))
@@ -152,7 +165,17 @@ class Store:
     def recover(self) -> None:
         with self._conn() as conn:
             conn.execute(
-                "UPDATE jobs SET status='queued', updated_at=? WHERE status='running'", (_now(),)
+                "UPDATE jobs SET status='queued', progress=NULL, updated_at=? WHERE status='running'", (_now(),)
+            )
+
+    def requeue(self, job_id: int) -> Job | None:
+        with self._conn() as conn:
+            return self._one(
+                conn,
+                "UPDATE jobs SET status='queued', error=NULL, progress=NULL, updated_at=? "
+                "WHERE id=? AND status IN ('done', 'failed', 'no_captions') RETURNING *",
+                _now(),
+                job_id,
             )
 
     def list_jobs(self) -> list[Job]:

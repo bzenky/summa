@@ -24,8 +24,5 @@ summa = "summa.cli:main"
 [tool.setuptools]
 packages = ["summa"]
 
-[tool.setuptools.package-data]
-summa = ["static/*.html"]
-
 [tool.pytest.ini_options]
 testpaths = ["tests"]

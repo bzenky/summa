@@ -3,14 +3,21 @@ from dataclasses import asdict
 from pathlib import Path
 
 from fastapi import FastAPI, HTTPException
-from fastapi.responses import FileResponse
+from fastapi.responses import HTMLResponse
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 from summa.config import Settings
 from summa.store import Job, Store
 from summa.worker import Worker
 
-INDEX = Path(__file__).parent / "static" / "index.html"
+DIST = Path(__file__).resolve().parent.parent / "web" / "dist"
+
+NOT_BUILT = (
+    "<!doctype html><title>summa</title><h1>The web UI is not built</h1>"
+    "<p>Run <code>npm --prefix web install &amp;&amp; npm --prefix web run build</code>, "
+    "then restart <code>summa serve</code>.</p>"
+)
 
 
 class NewJob(BaseModel):
@@ -42,10 +49,6 @@ def create_app(settings: Settings | None = None, start_worker: bool = True) -> F
             raise HTTPException(404, "No such job")
         return job
 
-    @app.get("/")
-    def index():
-        return FileResponse(INDEX)
-
     @app.post("/api/jobs", status_code=201)
     def add_job(body: NewJob):
         try:
@@ -68,10 +71,21 @@ def create_app(settings: Settings | None = None, start_worker: bool = True) -> F
         existing(job_id)
         store.delete(job_id)
 
-    @app.post("/api/jobs/{job_id}/retry")
-    def retry_job(job_id: int):
-        job = store.enqueue(existing(job_id).url)
+    @app.post("/api/jobs/{job_id}/requeue")
+    def requeue_job(job_id: int):
+        existing(job_id)
+        job = store.requeue(job_id)
+        if job is None:
+            raise HTTPException(409, "Job is already queued or running")
         worker.wake()
         return _json(job)
+
+    if DIST.is_dir():
+        app.mount("/", StaticFiles(directory=DIST, html=True), name="web")
+    else:
+
+        @app.get("/", response_class=HTMLResponse)
+        def not_built():
+            return HTMLResponse(NOT_BUILT, status_code=503)
 
     return app

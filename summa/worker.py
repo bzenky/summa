@@ -10,10 +10,14 @@ from summa.summarize import new_client, summarize
 
 def process(job: Job, store: Store, settings: Settings, client: httpx.Client) -> None:
     try:
+        store.set_progress(job.id, "Fetching video info")
         meta = youtube.fetch_metadata(job.video_id)
         store.set_metadata(job.id, meta)
+        store.set_progress(job.id, "Fetching captions")
         segments = youtube.fetch_transcript(job.video_id)
-        summary = summarize(segments, meta.title, settings, client)
+        summary = summarize(
+            segments, meta.title, settings, client, lambda label: store.set_progress(job.id, label)
+        )
         store.finish(job.id, summary, settings.model)
     except youtube.NoCaptions:
         store.mark_no_captions(job.id)

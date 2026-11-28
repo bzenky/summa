@@ -1,3 +1,5 @@
+import sqlite3
+
 import pytest
 
 from summa.store import Status, Store
@@ -81,3 +83,62 @@ def test_claim_by_id_only_once(store):
     assert store.claim(job.id).status is Status.RUNNING
     assert store.claim(job.id) is None
     assert store.claim_next() is None
+
+
+@pytest.mark.parametrize("end", ["finish", "no_captions", "fail"])
+def test_requeue_keeps_summary_and_clears_error_and_progress(store, end):
+    job = store.enqueue(A)
+    store.claim_next()
+    store.finish(job.id, SUMMARY, "m")
+    store.requeue(job.id)
+    store.claim_next()
+    store.set_progress(job.id, "Summarizing")
+    {
+        "finish": lambda: store.finish(job.id, SUMMARY, "m"),
+        "no_captions": lambda: store.mark_no_captions(job.id),
+        "fail": lambda: store.fail(job.id, "boom"),
+    }[end]()
+    ended = store.get(job.id)
+    assert ended.progress is None
+    again = store.requeue(job.id)
+    assert (again.status, again.error, again.progress) == (Status.QUEUED, None, None)
+    assert again.summary == SUMMARY
+
+
+def test_requeue_refuses_queued_running_and_unknown(store):
+    job = store.enqueue(A)
+    assert store.requeue(job.id) is None
+    store.claim_next()
+    assert store.requeue(job.id) is None
+    assert store.get(job.id).status is Status.RUNNING
+    assert store.requeue(999) is None
+
+
+def test_set_progress_only_applies_while_running(store):
+    job = store.enqueue(A)
+    store.set_progress(job.id, "Summarizing")
+    assert store.get(job.id).progress is None
+    store.claim_next()
+    store.set_progress(job.id, "Summarizing")
+    assert store.get(job.id).progress == "Summarizing"
+
+
+def test_opening_a_database_from_before_progress_keeps_its_rows(tmp_path):
+    path = tmp_path / "old.db"
+    conn = sqlite3.connect(path)
+    conn.execute(
+        "CREATE TABLE jobs (id INTEGER PRIMARY KEY, video_id TEXT NOT NULL UNIQUE, "
+        "url TEXT NOT NULL, title TEXT, duration_s INTEGER, status TEXT NOT NULL, "
+        "error TEXT, result_json TEXT, model TEXT, created_at TEXT, updated_at TEXT)"
+    )
+    conn.execute(
+        "INSERT INTO jobs(video_id, url, title, status, result_json, created_at, updated_at) "
+        "VALUES('aaaaaaaaaaa', 'u', 'Old', 'done', ?, 'x', 'y')",
+        (SUMMARY.to_json(),),
+    )
+    conn.commit()
+    conn.close()
+    store = Store(path)
+    [job] = store.list_jobs()
+    assert (job.title, job.summary, job.progress) == ("Old", SUMMARY, None)
+    assert Store(path).requeue(job.id).status is Status.QUEUED

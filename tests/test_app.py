@@ -1,9 +1,11 @@
 import pytest
 from fastapi.testclient import TestClient
 
+from summa import app as app_module
 from summa.app import create_app
 from summa.config import Settings
 from summa.store import Store
+from summa.summarize import Summary, Topic
 
 URL = "https://youtu.be/jNQXAC9IVRw"
 
@@ -45,17 +47,67 @@ def test_delete_removes_job(client):
     assert client.get("/api/jobs").json() == []
 
 
-def test_retry_requeues_failed_job(client, tmp_path):
+def finish_job(client, tmp_path, end):
     job = client.post("/api/jobs", json={"url": URL}).json()
     store = Store(tmp_path / "summa.db")
     store.claim_next()
-    store.fail(job["id"], "boom")
-    assert client.get(f"/api/jobs/{job['id']}").json()["error"] == "boom"
-    retried = client.post(f"/api/jobs/{job['id']}/retry").json()
-    assert (retried["status"], retried["error"]) == ("queued", None)
+    end(store, job["id"])
+    return job["id"]
 
 
-def test_index_page_served(client):
-    res = client.get("/")
-    assert res.status_code == 200
-    assert "summa" in res.text
+def test_requeue_failed_job(client, tmp_path):
+    job_id = finish_job(client, tmp_path, lambda s, i: s.fail(i, "boom"))
+    assert client.get(f"/api/jobs/{job_id}").json()["error"] == "boom"
+    requeued = client.post(f"/api/jobs/{job_id}/requeue")
+    assert requeued.status_code == 200
+    assert (requeued.json()["status"], requeued.json()["error"]) == ("queued", None)
+
+
+def test_requeue_done_job_keeps_summary(client, tmp_path):
+    summary = Summary([Topic("t", "e", "00:05")], "s")
+    job_id = finish_job(client, tmp_path, lambda s, i: s.finish(i, summary, "m"))
+    requeued = client.post(f"/api/jobs/{job_id}/requeue").json()
+    assert requeued["status"] == "queued"
+    assert requeued["summary"]["summary"] == "s"
+
+
+def test_requeue_queued_or_running_is_409_and_unknown_is_404(client, tmp_path):
+    job = client.post("/api/jobs", json={"url": URL}).json()
+    assert client.post(f"/api/jobs/{job['id']}/requeue").status_code == 409
+    Store(tmp_path / "summa.db").claim_next()
+    assert client.post(f"/api/jobs/{job['id']}/requeue").status_code == 409
+    assert client.post("/api/jobs/99/requeue").status_code == 404
+
+
+def test_retry_endpoint_is_gone(client):
+    job = client.post("/api/jobs", json={"url": URL}).json()
+    assert client.post(f"/api/jobs/{job['id']}/retry").status_code in (404, 405)
+
+
+def test_job_json_includes_progress(client, tmp_path):
+    job = client.post("/api/jobs", json={"url": URL}).json()
+    store = Store(tmp_path / "summa.db")
+    store.claim_next()
+    store.set_progress(job["id"], "Fetching captions")
+    assert client.get(f"/api/jobs/{job['id']}").json()["progress"] == "Fetching captions"
+
+
+def test_built_site_is_served_at_root(tmp_path, monkeypatch):
+    dist = tmp_path / "dist"
+    dist.mkdir()
+    (dist / "index.html").write_text("<h1>built</h1>")
+    monkeypatch.setattr(app_module, "DIST", dist)
+    settings = Settings(tmp_path / "s.db", "http://ollama.test", "m:1", 16384, "English")
+    with TestClient(create_app(settings, start_worker=False)) as c:
+        assert "built" in c.get("/").text
+        assert c.get("/api/jobs").json() == []
+
+
+def test_missing_build_gives_503_page_and_api_still_works(client, tmp_path, monkeypatch):
+    monkeypatch.setattr(app_module, "DIST", tmp_path / "nope")
+    settings = Settings(tmp_path / "s.db", "http://ollama.test", "m:1", 16384, "English")
+    with TestClient(create_app(settings, start_worker=False)) as c:
+        res = c.get("/")
+        assert res.status_code == 503
+        assert "npm --prefix web run build" in res.text
+        assert c.get("/api/jobs").status_code == 200

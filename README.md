@@ -7,19 +7,30 @@ Local, zero-cost YouTube summarizer. Give it a URL and get key topics with times
 ```
 python -m venv .venv && .venv/bin/pip install -e '.[dev]'
 ollama pull qwen2.5:7b
+npm --prefix web install && npm --prefix web run build
 ```
+
+The web UI is an Astro + Svelte site in `web/`. `summa serve` serves the build from `web/dist`. Without a build, `/` shows a 503 page and the API still works. Restart `summa serve` after the first build.
 
 ## Run
 
 ```
-summa serve              # web page at http://127.0.0.1:8000
+summa serve              # web UI at http://127.0.0.1:8000
 summa add URL...         # queue videos (the server's worker picks them up)
 summa run URL            # summarize now, no server needed
 summa list
 summa show ID
 ```
 
-The web page takes several URLs, one per line, and shows history with topics linked to the video at that time.
+The web UI takes several URLs, one per line. History has search and status filters, and live progress for running jobs. Each video has its own page with an embedded player, where a topic timestamp seeks the player. A video page can re-summarize (the old summary stays visible until the new one lands) or delete the video.
+
+### UI development
+
+```
+summa serve                    # API on :8000
+npm --prefix web run dev       # hot reload on :4321, proxies /api to :8000
+npm --prefix web run check     # type check
+```
 
 ## Config
 
@@ -50,5 +61,7 @@ If Ollama fails with `CUDA error: the provided PTX was compiled with an unsuppor
 ```
 pytest -q
 ```
+
+The web UI has no unit tests. `npm --prefix web run check` type-checks it.
 
 Tests never call a real Ollama or YouTube.

@@ -1,5 +1,6 @@
 import json
 import math
+from collections.abc import Callable
 from dataclasses import asdict, dataclass
 
 import httpx
@@ -210,14 +211,23 @@ def _merge(
 
 
 def summarize(
-    segments: list[Segment], title: str | None, settings: Settings, client: httpx.Client
+    segments: list[Segment],
+    title: str | None,
+    settings: Settings,
+    client: httpx.Client,
+    on_progress: Callable[[str], None] = lambda label: None,
 ) -> Summary:
     budget = min(settings.num_ctx - RESERVED_TOKENS, CHUNK_TOKENS)
     chunks = _chunks(render_blocks(segments), budget)
     if len(chunks) == 1:
+        on_progress("Summarizing")
         return _whole(title, chunks[0], settings, client)
     per_part = min(4, max(2, math.ceil(TOTAL_TOPICS / len(chunks))))
-    parts = [_part(title, chunk, per_part, settings, client) for chunk in chunks]
+    parts = []
+    for i, chunk in enumerate(chunks, 1):
+        on_progress(f"Summarizing part {i} of {len(chunks)}")
+        parts.append(_part(title, chunk, per_part, settings, client))
+    on_progress("Writing summary")
     return _merge(title, chunks, parts, settings, client)
 
 
