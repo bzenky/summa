@@ -3,9 +3,10 @@ import '../styles/global.css';
 
 interface Props {
   title?: string;
+  wide?: boolean;
 }
 
-const { title = 'summa' } = Astro.props;
+const { title = 'summa', wide = false } = Astro.props;
 ---
 
 <!doctype html>
@@ -16,7 +17,7 @@ const { title = 'summa' } = Astro.props;
     <title>{title}</title>
   </head>
   <body>
-    <div class="page">
+    <div class:list={['page', { wide }]}>
       <header class="site-header">
         <a href="/">summa</a>
         <span>Local YouTube summaries</span>

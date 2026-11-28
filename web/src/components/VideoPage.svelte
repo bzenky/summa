@@ -16,10 +16,16 @@
   let busy = $state(false);
   let player = $state<Player>();
   let target = $state('');
+  let playhead = $state<number | null>(null);
   let poller: Poller | undefined;
 
   const active = $derived(job ? isActiveStatus(job.status) : false);
   const language = $derived(job ? shownLanguage(job) : null);
+  const starts = $derived(job?.summary?.topics.map((t) => timestampToSeconds(t.start)) ?? []);
+  // The topic being played: the last one that starts at or before the playhead.
+  const playing = $derived(
+    playhead === null ? -1 : starts.findLastIndex((s) => s !== null && s <= playhead!),
+  );
 
   onMount(() => {
     const id = Number(new URLSearchParams(location.search).get('id'));
@@ -83,98 +89,149 @@
   <p class="error" role="alert">{message}</p>
   <p><a href="/">Back to history</a></p>
 {:else if job}
-  <p><a href="/">&larr; History</a></p>
+  <p class="back"><a href="/">&larr; History</a></p>
   <h1>{jobTitle(job)}</h1>
 
-  <Player bind:this={player} videoId={job.video_id} />
+  <div class="layout">
+    <div class="watch">
+      <div class="player">
+        <Player bind:this={player} videoId={job.video_id} ontime={(s) => (playhead = s)} />
+      </div>
 
-  <p class="meta muted">
-    <StatusBadge status={job.status} />
-    {#if job.duration_s != null}<span>{formatDuration(job.duration_s)}</span>{/if}
-    {#if language}<span>{languageLabel(language)}</span>{/if}
-    {#if job.model}<span>{job.model}</span>{/if}
-    <span>Updated {formatDate(job.updated_at)}</span>
-    <a href="https://youtu.be/{job.video_id}">Watch on YouTube</a>
-  </p>
+      <div class="details">
+        <p class="meta muted">
+          <StatusBadge status={job.status} />
+          {#if job.duration_s != null}<span>{formatDuration(job.duration_s)}</span>{/if}
+          {#if language}<span>{languageLabel(language)}</span>{/if}
+          {#if job.model}<span>{job.model}</span>{/if}
+          <span>Updated {formatDate(job.updated_at)}</span>
+          <a href="https://youtu.be/{job.video_id}">Watch on YouTube</a>
+        </p>
 
-  <div class="actions">
-    <button type="button" onclick={() => requeue(target)} disabled={busy || active || !target}>
-      Re-summarize
-    </button>
-    <LanguageSelect
-      id="target-language"
-      label="Re-summarize in"
-      bind:value={target}
-      extra={[language]}
-      disabled={busy || active}
-    />
-    <button type="button" class="danger" onclick={remove} disabled={busy}>Delete</button>
+        <div class="actions">
+          <label for="target-language" class="muted">Summary in</label>
+          <LanguageSelect
+            id="target-language"
+            label="Summary language"
+            bind:value={target}
+            extra={[language]}
+            disabled={busy || active}
+          />
+          <button type="button" onclick={() => requeue(target)} disabled={busy || active || !target}>
+            Re-summarize
+          </button>
+          <button type="button" class="danger quiet" onclick={remove} disabled={busy}>Delete</button>
+        </div>
+        {#if actionError}<p class="error" role="alert">{actionError}</p>{/if}
+      </div>
+    </div>
+
+    <div class="read">
+      {#if active}
+        <div class="banner">
+          <Progress {job} />
+          {#if job.summary}<p class="muted">Re-summarizing. Showing the previous summary.</p>{/if}
+        </div>
+      {/if}
+
+      {#if job.status === 'no_captions'}
+        <p class="notice">This video has no captions, so there is nothing to summarize.</p>
+      {:else if job.status === 'failed'}
+        <div class="notice failed" role="alert">
+          <p class="error">{job.error}</p>
+          <button type="button" onclick={() => requeue()} disabled={busy}>Retry</button>
+        </div>
+      {/if}
+
+      {#if job.summary}
+        <h2>Summary</h2>
+        {#each job.summary.summary.split(/\n{2,}/) as paragraph}
+          <p class="paragraph">{paragraph}</p>
+        {/each}
+
+        <h2>Topics</h2>
+        <ol class="topics">
+          {#each job.summary.topics as topic, i}
+            {@const seconds = starts[i]}
+            <li class:playing={i === playing} aria-current={i === playing ? 'true' : undefined}>
+              {#if seconds !== null}
+                <button
+                  type="button"
+                  class="stamp"
+                  aria-label="Play from {topic.start}"
+                  onclick={() => player?.seek(seconds)}
+                >
+                  {topic.start}
+                </button>
+              {:else}
+                <span class="stamp muted">--:--</span>
+              {/if}
+              <div>
+                <strong>{topic.title}</strong>
+                <p>{topic.explanation}</p>
+              </div>
+            </li>
+          {/each}
+        </ol>
+      {/if}
+    </div>
   </div>
-  {#if actionError}<p class="error" role="alert">{actionError}</p>{/if}
-
-  {#if active}
-    <div class="banner">
-      <Progress {job} />
-      {#if job.summary}<p class="muted">Re-summarizing. Showing the previous summary.</p>{/if}
-    </div>
-  {/if}
-
-  {#if job.status === 'no_captions'}
-    <p class="notice">No captions available</p>
-  {:else if job.status === 'failed'}
-    <div class="notice failed" role="alert">
-      <p class="error">{job.error}</p>
-      <button type="button" onclick={() => requeue()} disabled={busy}>Retry</button>
-    </div>
-  {/if}
-
-  {#if job.summary}
-    <h2>Topics</h2>
-    <ol class="topics">
-      {#each job.summary.topics as topic}
-        {@const seconds = timestampToSeconds(topic.start)}
-        <li>
-          {#if seconds !== null}
-            <button type="button" class="stamp" onclick={() => player?.seek(seconds)}>
-              {topic.start}
-            </button>
-          {:else}
-            <span class="stamp muted">--:--</span>
-          {/if}
-          <div>
-            <strong>{topic.title}</strong>
-            <p>{topic.explanation}</p>
-          </div>
-        </li>
-      {/each}
-    </ol>
-
-    <h2>Summary</h2>
-    {#each job.summary.summary.split(/\n{2,}/) as paragraph}
-      <p class="paragraph">{paragraph}</p>
-    {/each}
-  {/if}
 {/if}
 
 <style>
+  .back {
+    margin: 0;
+  }
+
   h1 {
     font-size: 1.5rem;
     margin: 0.5rem 0 1rem;
+  }
+
+  h2:first-child {
+    margin-top: 0;
+  }
+
+  .details {
+    display: flex;
+    flex-direction: column;
+    gap: 0.75rem;
+    margin: 0.75rem 0 1.5rem;
   }
 
   .meta {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: 0.75rem;
+    gap: 0.4rem 0.75rem;
+    margin: 0;
     font-size: 0.9rem;
   }
 
   .actions {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     gap: 0.5rem;
-    margin: 0.5rem 0 1rem;
+    font-size: 0.9rem;
+  }
+
+  .actions button {
+    padding: 0.4rem 0.85rem;
+  }
+
+  .actions :global(select) {
+    padding: 0.4rem 0.6rem;
+  }
+
+  .quiet {
+    margin-left: auto;
+    border-color: transparent;
+    background: transparent;
+  }
+
+  .details .error {
+    margin: 0;
   }
 
   .banner,
@@ -183,12 +240,17 @@
     border: 1px solid var(--border);
     border-radius: var(--radius);
     padding: 0.75rem 1rem;
-    margin: 1rem 0;
+    margin: 0 0 1.5rem;
   }
 
   .banner p,
   .notice p {
     margin: 0.25rem 0;
+  }
+
+  .paragraph {
+    max-width: 42rem;
+    margin: 0 0 1rem;
   }
 
   .topics {
@@ -197,13 +259,21 @@
     margin: 0;
     display: flex;
     flex-direction: column;
-    gap: 1.1rem;
+    gap: 0.25rem;
   }
 
   .topics li {
     display: flex;
     gap: 1rem;
-    align-items: center;
+    align-items: flex-start;
+    padding: 0.6rem 0.75rem;
+    margin: 0 -0.75rem;
+    border-radius: var(--radius);
+    transition: background-color 0.2s;
+  }
+
+  .topics li.playing {
+    background: var(--busy-bg);
   }
 
   .topics li > div {
@@ -227,7 +297,7 @@
   .stamp {
     flex: none;
     min-width: 4.25rem;
-    padding: 0.2rem 0.55rem;
+    padding: 0.15rem 0.55rem;
     font-size: 0.85rem;
     line-height: 1.2;
     font-variant-numeric: tabular-nums;
@@ -236,7 +306,51 @@
     border-radius: 999px;
   }
 
-  .paragraph {
-    max-width: 42rem;
+  .playing .stamp {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: var(--accent-text);
+  }
+
+  /* Narrow screens: the player stays pinned while the text scrolls under it,
+     so a timestamp tap always lands on a visible player. */
+  @media (max-width: 59.99rem) {
+    .watch {
+      display: contents;
+    }
+
+    .player {
+      position: sticky;
+      top: 0;
+      z-index: 1;
+      margin: 0 -1rem;
+      padding: 0 1rem 0.5rem;
+      background: var(--bg);
+    }
+  }
+
+  /* Wide screens: player and details stay put on the left, reading on the right. */
+  @media (min-width: 60rem) {
+    .layout {
+      display: grid;
+      grid-template-columns: minmax(0, 7fr) minmax(0, 5fr);
+      gap: 2.5rem;
+      align-items: start;
+    }
+
+    .watch {
+      position: sticky;
+      top: 1rem;
+    }
+
+    .details {
+      margin-bottom: 0;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .topics li {
+      transition: none;
+    }
   }
 </style>

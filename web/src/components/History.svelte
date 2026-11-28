@@ -134,7 +134,7 @@
   <div class="tools">
     <input type="search" placeholder="Search titles, topics and summaries" aria-label="Search history" bind:value={query} />
     <div class="chips" role="group" aria-label="Filter by status">
-      {#each filters as f}
+      {#each filters.filter((f) => f.key === 'all' || f.key === filter || counts[f.key]) as f}
         <button
           type="button"
           class="chip"
@@ -179,12 +179,20 @@
 
   .row {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     gap: 0.75rem;
   }
 
   .hint {
     font-size: 0.85rem;
+  }
+
+  /* Touch keyboards have no Shift+Enter. */
+  @media (pointer: coarse), (max-width: 34rem) {
+    .hint {
+      display: none;
+    }
   }
 
   .errors {

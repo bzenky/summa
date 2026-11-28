@@ -67,6 +67,10 @@ a {
   padding: 1.25rem 1rem 4rem;
 }
 
+.page.wide {
+  max-width: 78rem;
+}
+
 .site-header {
   display: flex;
   align-items: baseline;
@@ -152,7 +156,6 @@ select {
 
 select {
   width: auto;
-  align-self: stretch;
   cursor: pointer;
 }
 

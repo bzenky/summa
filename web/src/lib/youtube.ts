@@ -1,6 +1,7 @@
 export interface YTPlayer {
   seekTo(seconds: number, allowSeekAhead: boolean): void;
   playVideo(): void;
+  getCurrentTime(): number;
   destroy(): void;
 }
 

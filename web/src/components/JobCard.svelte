@@ -17,7 +17,7 @@
   <div class="body">
     <h3><a href="/video/?id={job.id}">{jobTitle(job)}</a></h3>
     <p class="meta muted">
-      <StatusBadge status={job.status} />
+      {#if job.status !== 'done'}<StatusBadge status={job.status} />{/if}
       {#if job.duration_s != null}<span>{formatDuration(job.duration_s)}</span>{/if}
       {#if language}<span>{languageLabel(language)}</span>{/if}
       <span>{formatDate(job.created_at)}</span>
@@ -87,7 +87,7 @@
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: 0.6rem;
+    gap: 0 0.6rem;
     margin: 0;
     font-size: 0.85rem;
   }
@@ -119,14 +119,30 @@
     white-space: nowrap;
   }
 
+  .card:hover {
+    border-color: var(--muted);
+  }
+
+  .card:has(a:focus-visible) {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+
+  h3 a:focus-visible {
+    outline: none;
+  }
+
   @media (max-width: 34rem) {
     .card {
-      flex-direction: column;
+      gap: 0.75rem;
+      padding: 0.6rem;
     }
     img {
-      width: 100%;
-      height: auto;
-      aspect-ratio: 16 / 9;
+      width: 96px;
+      height: 54px;
+    }
+    .preview {
+      display: none;
     }
   }
 </style>

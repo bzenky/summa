@@ -2,7 +2,7 @@
   import { onMount } from 'svelte';
   import { loadYouTubeApi, type YTPlayer } from '../lib/youtube';
 
-  let { videoId }: { videoId: string } = $props();
+  let { videoId, ontime }: { videoId: string; ontime?: (seconds: number) => void } = $props();
 
   let host: HTMLDivElement;
   let player: YTPlayer | undefined;
@@ -20,6 +20,10 @@
 
   onMount(() => {
     let destroyed = false;
+    const clock = setInterval(() => {
+      const seconds = player?.getCurrentTime();
+      if (seconds) ontime?.(seconds);
+    }, 500);
     loadYouTubeApi().then(
       (YT) => {
         if (destroyed) return;
@@ -40,6 +44,7 @@
     );
     return () => {
       destroyed = true;
+      clearInterval(clock);
       player?.destroy();
     };
   });
