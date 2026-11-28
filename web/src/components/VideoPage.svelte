@@ -2,6 +2,7 @@
   import { onMount } from 'svelte';
   import { ApiError, deleteJob, getJob, requeueJob, type Job } from '../lib/api';
   import { formatDate, formatDuration, jobTitle, shownLanguage, timestampToSeconds } from '../lib/format';
+  import { copyMarkdown, copyRich } from '../lib/export';
   import { isActiveStatus, startPolling, type Poller } from '../lib/poll';
   import { languageLabel } from '../lib/languages';
   import LanguageSelect from './LanguageSelect.svelte';
@@ -17,6 +18,8 @@
   let player = $state<Player>();
   let target = $state('');
   let playhead = $state<number | null>(null);
+  let copied = $state<'rich' | 'markdown' | 'failed' | null>(null);
+  let copiedTimer: ReturnType<typeof setTimeout> | undefined;
   let poller: Poller | undefined;
 
   const active = $derived(job ? isActiveStatus(job.status) : false);
@@ -65,6 +68,19 @@
     busy = false;
   }
 
+  async function copy(kind: 'rich' | 'markdown') {
+    if (!job?.summary) return;
+    const done = { ...job, summary: job.summary };
+    try {
+      await (kind === 'rich' ? copyRich(done) : copyMarkdown(done));
+      copied = kind;
+    } catch {
+      copied = 'failed';
+    }
+    clearTimeout(copiedTimer);
+    copiedTimer = setTimeout(() => (copied = null), 2000);
+  }
+
   const requeue = (language?: string) =>
     act(async () => {
       job = await requeueJob(job!.id, language);
@@ -89,7 +105,7 @@
   <p class="error" role="alert">{message}</p>
   <p><a href="/">Back to history</a></p>
 {:else if job}
-  <p class="back"><a href="/">&larr; History</a></p>
+  <p class="back"><a href="/"><span class="arrow" aria-hidden="true">&larr;</span> History</a></p>
   <h1>{jobTitle(job)}</h1>
 
   <div class="layout">
@@ -144,7 +160,21 @@
       {/if}
 
       {#if job.summary}
-        <h2>Summary</h2>
+        <div class="summary-head">
+          <h2>Summary</h2>
+          <div class="copy" role="group" aria-label="Copy summary">
+            <button type="button" onclick={() => copy('rich')}>
+              {copied === 'rich' ? 'Copied' : 'Copy'}
+            </button>
+            <button type="button" onclick={() => copy('markdown')}>
+              {copied === 'markdown' ? 'Copied' : 'Copy as Markdown'}
+            </button>
+          </div>
+          <span class="sr-only" role="status">
+            {copied === 'failed' ? 'Could not copy' : copied ? 'Copied to the clipboard' : ''}
+          </span>
+        </div>
+        {#if copied === 'failed'}<p class="error">Could not copy. The browser blocked clipboard access.</p>{/if}
         {#each job.summary.summary.split(/\n{2,}/) as paragraph}
           <p class="paragraph">{paragraph}</p>
         {/each}
@@ -181,6 +211,69 @@
 <style>
   .back {
     margin: 0;
+  }
+
+  .back a {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    padding: 0.3rem 0.85rem 0.3rem 0.65rem;
+    font-size: 0.9rem;
+    color: var(--text);
+    text-decoration: none;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    transition:
+      background-color 0.15s,
+      border-color 0.15s;
+  }
+
+  .back a:hover {
+    background: var(--surface-2);
+    border-color: var(--muted);
+  }
+
+  .back .arrow {
+    color: var(--muted);
+    transition: transform 0.15s;
+  }
+
+  .back a:hover .arrow {
+    transform: translateX(-3px);
+  }
+
+  .summary-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem 1rem;
+    margin-bottom: 0.75rem;
+  }
+
+  .summary-head h2 {
+    margin: 0;
+    margin-right: auto;
+  }
+
+  .copy {
+    display: flex;
+    gap: 0.4rem;
+  }
+
+  .copy button {
+    padding: 0.25rem 0.75rem;
+    font-size: 0.85rem;
+    min-width: 4.5rem;
+  }
+
+  .sr-only {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
   }
 
   h1 {
@@ -349,6 +442,7 @@
   }
 
   @media (prefers-reduced-motion: reduce) {
+    .back .arrow,
     .topics li {
       transition: none;
     }
