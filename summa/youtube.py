@@ -1,5 +1,6 @@
 import re
 from dataclasses import dataclass
+from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
 from youtube_transcript_api import (
@@ -79,3 +80,17 @@ def fetch_metadata(video_id: str) -> Metadata:
         return Metadata(info.get("title"), int(duration) if duration is not None else None)
     except Exception:
         return Metadata(None, None)
+
+
+def download_audio(video_id: str, directory: Path) -> Path:
+    import yt_dlp
+
+    opts = {
+        "quiet": True,
+        "no_warnings": True,
+        "format": "bestaudio/best",
+        "outtmpl": str(directory / "%(id)s.%(ext)s"),
+    }
+    with yt_dlp.YoutubeDL(opts) as ydl:
+        info = ydl.extract_info(f"https://www.youtube.com/watch?v={video_id}")
+        return Path(ydl.prepare_filename(info))

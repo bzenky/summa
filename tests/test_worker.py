@@ -4,7 +4,7 @@ import pytest
 
 from summa import worker
 from summa.config import Settings
-from summa.store import Status, Store
+from summa.store import Source, Status, Store
 from summa.summarize import OllamaUnavailable, Summary, Topic
 from summa.youtube import Metadata, NoCaptions, Segment
 
@@ -116,3 +116,59 @@ def test_job_language_reaches_the_summarizer_and_is_stored(store, settings, monk
     worker.process(job, store, settings, client=None)
     assert seen == [used]
     assert store.get(job.id).summary.language == used
+
+
+def audio_job(store):
+    job = claimed(store)
+    store.mark_no_captions(job.id)
+    store.requeue(job.id, source=Source.AUDIO)
+    return store.claim_next()
+
+
+def test_audio_job_transcribes_instead_of_fetching_captions(store, settings, monkeypatch):
+    calls = []
+
+    def fake_transcribe(vid, model, on_progress):
+        calls.append((vid, model))
+        on_progress("Transcribing audio 50%")
+        return [Segment(0, "spoken")]
+
+    def no_captions(vid):
+        raise AssertionError("captions must not be fetched for an audio job")
+
+    seen = []
+    monkeypatch.setattr(worker.youtube, "fetch_transcript", no_captions)
+    monkeypatch.setattr(worker, "transcribe_audio", fake_transcribe)
+    monkeypatch.setattr(
+        worker, "summarize", lambda segs, *a, **k: seen.append(segs) or Summary([], "s")
+    )
+    job = audio_job(store)
+    worker.process(job, store, settings, client=None)
+    assert calls == [("aaaaaaaaaaa", "small")]
+    assert seen == [[Segment(0, "spoken")]]
+    assert store.get(job.id).status is Status.DONE
+
+
+def test_resummarizing_an_audio_job_reuses_the_saved_transcript(store, settings, monkeypatch):
+    calls = []
+    monkeypatch.setattr(
+        worker, "transcribe_audio", lambda *a: calls.append(a) or [Segment(0, "spoken")]
+    )
+    monkeypatch.setattr(worker, "summarize", lambda *a, **k: Summary([], "s"))
+    job = audio_job(store)
+    worker.process(job, store, settings, client=None)
+    store.requeue(job.id, "Spanish")
+    worker.process(store.claim_next(), store, settings, client=None)
+    assert len(calls) == 1
+    assert store.get(job.id).status is Status.DONE
+
+
+def test_audio_with_no_speech_ends_in_no_captions(store, settings, monkeypatch):
+    def silent(vid, model, on_progress):
+        raise NoCaptions(vid)
+
+    monkeypatch.setattr(worker, "transcribe_audio", silent)
+    job = audio_job(store)
+    worker.process(job, store, settings, client=None)
+    done = store.get(job.id)
+    assert (done.status, done.source) == (Status.NO_CAPTIONS, Source.AUDIO)

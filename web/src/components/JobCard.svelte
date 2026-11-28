@@ -27,7 +27,7 @@
     {:else if job.status === 'failed'}
       <p class="error clip">{job.error}</p>
     {:else if job.status === 'no_captions'}
-      <p class="muted">No captions available</p>
+      <p class="muted">{job.source === 'audio' ? 'No speech found' : 'No captions available'}</p>
     {/if}
     {#if preview.length && !active}
       <ul class="preview">

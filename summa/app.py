@@ -9,7 +9,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, StringConstraints
 
 from summa.config import Settings
-from summa.store import Job, Store
+from summa.store import Job, Source, Store
 from summa.worker import Worker
 
 DIST = Path(__file__).resolve().parent.parent / "web" / "dist"
@@ -31,6 +31,7 @@ class NewJob(BaseModel):
 
 class Requeue(BaseModel):
     language: Language | None = None
+    source: Source | None = None
 
 
 def _json(job: Job) -> dict:
@@ -87,7 +88,8 @@ def create_app(settings: Settings | None = None, start_worker: bool = True) -> F
     @app.post("/api/jobs/{job_id}/requeue")
     def requeue_job(job_id: int, body: Requeue | None = None):
         existing(job_id)
-        job = store.requeue(job_id, body.language if body else None)
+        body = body or Requeue()
+        job = store.requeue(job_id, body.language, body.source)
         if job is None:
             raise HTTPException(409, "Job is already queued or running")
         worker.wake()

@@ -156,3 +156,16 @@ def test_requeue_rejects_a_bad_language(client, tmp_path):
 
 def test_config_reports_the_default_language(client):
     assert client.get("/api/config").json() == {"default_language": "English"}
+
+
+def test_requeue_with_audio_source(client, tmp_path):
+    job_id = finish_job(client, tmp_path, lambda s, i: s.mark_no_captions(i))
+    assert client.get(f"/api/jobs/{job_id}").json()["source"] == "captions"
+    requeued = client.post(f"/api/jobs/{job_id}/requeue", json={"source": "audio"})
+    assert (requeued.status_code, requeued.json()["source"]) == (200, "audio")
+    assert "transcript_json" not in requeued.json()
+
+
+def test_requeue_rejects_an_unknown_source(client, tmp_path):
+    job_id = finish_job(client, tmp_path, lambda s, i: s.mark_no_captions(i))
+    assert client.post(f"/api/jobs/{job_id}/requeue", json={"source": "ocr"}).status_code == 422

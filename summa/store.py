@@ -1,3 +1,4 @@
+import json
 import sqlite3
 from contextlib import closing, contextmanager
 from dataclasses import dataclass
@@ -6,7 +7,7 @@ from enum import StrEnum
 from pathlib import Path
 
 from summa.summarize import Summary
-from summa.youtube import Metadata, parse_video_id
+from summa.youtube import Metadata, Segment, parse_video_id
 
 
 class Status(StrEnum):
@@ -15,6 +16,11 @@ class Status(StrEnum):
     DONE = "done"
     NO_CAPTIONS = "no_captions"
     FAILED = "failed"
+
+
+class Source(StrEnum):
+    CAPTIONS = "captions"
+    AUDIO = "audio"
 
 
 _SCHEMA = f"""
@@ -30,6 +36,8 @@ CREATE TABLE IF NOT EXISTS jobs (
     language TEXT,
     result_json TEXT,
     model TEXT,
+    source TEXT NOT NULL DEFAULT 'captions',
+    transcript_json TEXT,
     created_at TEXT,
     updated_at TEXT
 )
@@ -49,6 +57,7 @@ class Job:
     language: str | None
     summary: Summary | None
     model: str | None
+    source: Source
     created_at: str
     updated_at: str
 
@@ -67,6 +76,7 @@ class Job:
             language=row["language"],
             summary=Summary.from_json(raw) if raw else None,
             model=row["model"],
+            source=Source(row["source"]),
             created_at=row["created_at"],
             updated_at=row["updated_at"],
         )
@@ -84,9 +94,11 @@ class Store:
             conn.execute("PRAGMA journal_mode=WAL")
             conn.execute(_SCHEMA)
             columns = {row["name"] for row in conn.execute("PRAGMA table_info(jobs)")}
-            for column in ("progress", "language"):
+            for column in ("progress", "language", "transcript_json"):
                 if column not in columns:
                     conn.execute(f"ALTER TABLE jobs ADD COLUMN {column} TEXT")
+            if "source" not in columns:
+                conn.execute("ALTER TABLE jobs ADD COLUMN source TEXT NOT NULL DEFAULT 'captions'")
 
     @contextmanager
     def _conn(self):
@@ -183,17 +195,32 @@ class Store:
                 "UPDATE jobs SET status='queued', progress=NULL, updated_at=? WHERE status='running'", (_now(),)
             )
 
-    def requeue(self, job_id: int, language: str | None = None) -> Job | None:
+    def requeue(
+        self, job_id: int, language: str | None = None, source: Source | None = None
+    ) -> Job | None:
         with self._conn() as conn:
             return self._one(
                 conn,
                 "UPDATE jobs SET status='queued', error=NULL, progress=NULL, "
-                "language=COALESCE(?, language), updated_at=? "
+                "language=COALESCE(?, language), source=COALESCE(?, source), updated_at=? "
                 "WHERE id=? AND status IN ('done', 'failed', 'no_captions') RETURNING *",
                 language,
+                source,
                 _now(),
                 job_id,
             )
+
+    def transcript(self, job_id: int) -> list[Segment] | None:
+        with self._conn() as conn:
+            row = conn.execute("SELECT transcript_json FROM jobs WHERE id=?", (job_id,)).fetchone()
+        if not row or not row["transcript_json"]:
+            return None
+        return [Segment(start, text) for start, text in json.loads(row["transcript_json"])]
+
+    def save_transcript(self, job_id: int, segments: list[Segment]) -> None:
+        raw = json.dumps([[s.start, s.text] for s in segments], ensure_ascii=False)
+        with self._conn() as conn:
+            conn.execute("UPDATE jobs SET transcript_json=? WHERE id=?", (raw, job_id))
 
     def list_jobs(self) -> list[Job]:
         with self._conn() as conn:

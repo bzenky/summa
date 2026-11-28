@@ -5,8 +5,9 @@ import httpx
 
 from summa import youtube
 from summa.config import Settings
-from summa.store import Job, Store
+from summa.store import Job, Source, Store
 from summa.summarize import new_client, summarize
+from summa.transcribe import transcribe_audio
 
 
 def process(job: Job, store: Store, settings: Settings, client: httpx.Client) -> None:
@@ -16,8 +17,7 @@ def process(job: Job, store: Store, settings: Settings, client: httpx.Client) ->
         store.set_progress(job.id, "Fetching video info")
         meta = youtube.fetch_metadata(job.video_id)
         store.set_metadata(job.id, meta)
-        store.set_progress(job.id, "Fetching captions")
-        segments = youtube.fetch_transcript(job.video_id)
+        segments = _transcript(job, store, settings)
         summary = summarize(
             segments, meta.title, settings, client, lambda label: store.set_progress(job.id, label)
         )
@@ -26,6 +26,19 @@ def process(job: Job, store: Store, settings: Settings, client: httpx.Client) ->
         store.mark_no_captions(job.id)
     except Exception as e:
         store.fail(job.id, str(e) or type(e).__name__)
+
+
+def _transcript(job: Job, store: Store, settings: Settings) -> list[youtube.Segment]:
+    if job.source is Source.CAPTIONS:
+        store.set_progress(job.id, "Fetching captions")
+        return youtube.fetch_transcript(job.video_id)
+    if cached := store.transcript(job.id):
+        return cached
+    segments = transcribe_audio(
+        job.video_id, settings.whisper_model, lambda label: store.set_progress(job.id, label)
+    )
+    store.save_transcript(job.id, segments)
+    return segments
 
 
 class Worker:

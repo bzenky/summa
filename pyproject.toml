@@ -15,6 +15,9 @@ dependencies = [
     "httpx",
     "youtube-transcript-api>=1.2",
     "yt-dlp",
+    "faster-whisper",
+    # faster-whisper 1.2.1 passes metadata_errors to av.open, which PyAV 19 removed.
+    "av<19",
 ]
 
 [project.optional-dependencies]

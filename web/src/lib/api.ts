@@ -1,5 +1,7 @@
 export type Status = 'queued' | 'running' | 'done' | 'no_captions' | 'failed';
 
+export type Source = 'captions' | 'audio';
+
 export interface Topic {
   title: string;
   explanation: string;
@@ -24,6 +26,7 @@ export interface Job {
   language: string | null;
   summary: Summary | null;
   model: string | null;
+  source: Source;
   created_at: string;
   updated_at: string;
 }
@@ -65,7 +68,7 @@ export const getConfig = () => request<{ default_language: string }>('/config');
 
 export const addJob = (url: string, language: string) => request<Job>('/jobs', json({ url, language }));
 
-export const requeueJob = (id: number, language?: string) =>
-  request<Job>(`/jobs/${id}/requeue`, json({ language }));
+export const requeueJob = (id: number, changes: { language?: string; source?: Source } = {}) =>
+  request<Job>(`/jobs/${id}/requeue`, json(changes));
 
 export const deleteJob = (id: number) => request<void>(`/jobs/${id}`, { method: 'DELETE' });

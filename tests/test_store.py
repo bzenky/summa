@@ -2,8 +2,9 @@ import sqlite3
 
 import pytest
 
-from summa.store import Status, Store
+from summa.store import Source, Status, Store
 from summa.summarize import Summary, Topic
+from summa.youtube import Segment
 
 A = "https://youtu.be/aaaaaaaaaaa"
 B = "https://youtu.be/bbbbbbbbbbb"
@@ -220,10 +221,29 @@ def test_opening_a_database_from_before_language_adds_the_column(tmp_path):
     conn.commit()
     conn.close()
     [job] = Store(path).list_jobs()
-    assert (job.title, job.summary, job.language) == ("Old", SUMMARY, None)
+    assert (job.title, job.summary, job.language, job.source) == ("Old", SUMMARY, None, Source.CAPTIONS)
     assert Store(path).enqueue(A, PT).status is Status.QUEUED
 
 
 def test_summary_from_before_language_reads_with_none_language():
     raw = '{"topics": [{"title": "t", "explanation": "e", "start": "00:05"}], "summary": "s"}'
     assert Summary.from_json(raw) == SUMMARY
+
+
+def test_requeue_with_audio_switches_the_source_and_later_requeues_keep_it(store):
+    job = store.enqueue(A, EN)
+    assert job.source is Source.CAPTIONS
+    store.claim_next()
+    store.mark_no_captions(job.id)
+    assert store.requeue(job.id, source=Source.AUDIO).source is Source.AUDIO
+    store.claim_next()
+    store.finish(job.id, SUMMARY, "m")
+    assert store.requeue(job.id, PT).source is Source.AUDIO
+
+
+def test_saved_transcript_reads_back(store):
+    job = store.enqueue(A, EN)
+    assert store.transcript(job.id) is None
+    segments = [Segment(0.0, "olá"), Segment(4.5, "mundo")]
+    store.save_transcript(job.id, segments)
+    assert store.transcript(job.id) == segments

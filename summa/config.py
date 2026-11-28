@@ -11,6 +11,7 @@ class Settings:
     num_ctx: int
     language: str
     num_gpu: int | None = None
+    whisper_model: str = "small"
 
     @classmethod
     def from_env(cls) -> "Settings":
@@ -22,4 +23,5 @@ class Settings:
             num_ctx=int(env.get("SUMMA_NUM_CTX", "16384")),
             language=env.get("SUMMA_LANGUAGE", "English"),
             num_gpu=int(env["SUMMA_NUM_GPU"]) if env.get("SUMMA_NUM_GPU") else None,
+            whisper_model=env.get("SUMMA_WHISPER_MODEL", "small"),
         )

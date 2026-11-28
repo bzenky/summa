@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { ApiError, deleteJob, getJob, requeueJob, type Job } from '../lib/api';
+  import { ApiError, deleteJob, getJob, requeueJob, type Job, type Source } from '../lib/api';
   import { formatDate, formatDuration, jobTitle, shownLanguage, timestampToSeconds } from '../lib/format';
   import { copyMarkdown, copyRich } from '../lib/export';
   import { isActiveStatus, startPolling, type Poller } from '../lib/poll';
@@ -81,9 +81,9 @@
     copiedTimer = setTimeout(() => (copied = null), 2000);
   }
 
-  const requeue = (language?: string) =>
+  const requeue = (changes?: { language?: string; source?: Source }) =>
     act(async () => {
-      job = await requeueJob(job!.id, language);
+      job = await requeueJob(job!.id, changes);
       await poller?.refresh();
     });
 
@@ -120,6 +120,7 @@
           {#if job.duration_s != null}<span>{formatDuration(job.duration_s)}</span>{/if}
           {#if language}<span>{languageLabel(language)}</span>{/if}
           {#if job.model}<span>{job.model}</span>{/if}
+          {#if job.source === 'audio'}<span>Transcribed from audio</span>{/if}
           <span>Updated {formatDate(job.updated_at)}</span>
           <a href="https://youtu.be/{job.video_id}">Watch on YouTube</a>
         </p>
@@ -133,7 +134,7 @@
             extra={[language]}
             disabled={busy || active}
           />
-          <button type="button" onclick={() => requeue(target)} disabled={busy || active || !target}>
+          <button type="button" onclick={() => requeue({ language: target })} disabled={busy || active || !target}>
             Re-summarize
           </button>
           <button type="button" class="danger quiet" onclick={remove} disabled={busy}>Delete</button>
@@ -150,8 +151,19 @@
         </div>
       {/if}
 
-      {#if job.status === 'no_captions'}
-        <p class="notice">This video has no captions, so there is nothing to summarize.</p>
+      {#if job.status === 'no_captions' && job.source === 'audio'}
+        <p class="notice">No speech was found in the audio, so there is nothing to summarize.</p>
+      {:else if job.status === 'no_captions'}
+        <div class="notice">
+          <p>This video has no captions on YouTube.</p>
+          <p class="muted">
+            summa can download the audio and transcribe it on this computer. This takes a few
+            minutes per hour of video, and the transcript is less accurate than real captions.
+          </p>
+          <button type="button" onclick={() => requeue({ source: 'audio' })} disabled={busy}>
+            Transcribe audio
+          </button>
+        </div>
       {:else if job.status === 'failed'}
         <div class="notice failed" role="alert">
           <p class="error">{job.error}</p>
