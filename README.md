@@ -14,20 +14,37 @@ The web UI is an Astro + Svelte site in `web/`. `summa serve` serves the build f
 
 ## Run
 
+Install summa as a background service once:
+
 ```
-summa serve              # web UI at http://127.0.0.1:8000
-summa add URL...         # queue videos (the server's worker picks them up)
-summa run URL            # summarize now, no server needed
+./scripts/install-service.sh
+```
+
+The web UI is then always at http://127.0.0.1:8000 while WSL runs. The service starts with WSL, restarts if it crashes, and rebuilds the web UI each time it starts. The script also links `summa` into `~/.local/bin`, so the command works in any terminal without activating the venv. Rerun the script after changing the Node version.
+
+```
+systemctl --user restart summa      # apply code changes (Python or web)
+journalctl --user -u summa -f       # follow the logs
+systemctl --user stop summa         # stop it until the next restart
+systemctl --user disable --now summa  # stop it for good
+```
+
+Command-line use, against the same database:
+
+```
+summa run URL            # summarize now and print the result
+summa add URL...         # queue videos for the service
 summa list
 summa show ID
 ```
 
-The web UI takes several URLs, one per line. History has search and status filters, and live progress for running jobs. Each video has its own page with an embedded player, where a topic timestamp seeks the player. A video page can re-summarize (the old summary stays visible until the new one lands) or delete the video.
+To run the server by hand instead, stop the service and run `summa serve`.
 
 ### UI development
 
+The service already serves the API on :8000.
+
 ```
-summa serve                    # API on :8000
 npm --prefix web run dev       # hot reload on :4321, proxies /api to :8000
 npm --prefix web run check     # type check
 ```
