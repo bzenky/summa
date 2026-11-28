@@ -169,3 +169,9 @@ def test_requeue_with_audio_source(client, tmp_path):
 def test_requeue_rejects_an_unknown_source(client, tmp_path):
     job_id = finish_job(client, tmp_path, lambda s, i: s.mark_no_captions(i))
     assert client.post(f"/api/jobs/{job_id}/requeue", json={"source": "ocr"}).status_code == 422
+
+
+def test_post_with_audio_source(client):
+    job = client.post("/api/jobs", json={"url": URL, "source": "audio"}).json()
+    assert job["source"] == "audio"
+    assert client.post("/api/jobs", json={"url": "https://youtu.be/bbbbbbbbbbb"}).json()["source"] == "captions"

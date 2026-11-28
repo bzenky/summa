@@ -111,31 +111,31 @@ class Store:
         row = conn.execute(sql, args).fetchone()
         return Job.from_row(row) if row else None
 
-    def enqueue(self, url: str, language: str) -> Job:
+    def enqueue(self, url: str, language: str, source: Source = Source.CAPTIONS) -> Job:
         video_id = parse_video_id(url)
         now = _now()
         with self._conn() as conn:
             conn.execute("BEGIN IMMEDIATE")
             conn.execute(
-                "INSERT INTO jobs(video_id, url, status, language, created_at, updated_at) "
-                "VALUES(?, ?, 'queued', ?, ?, ?) ON CONFLICT(video_id) DO NOTHING",
-                (video_id, url.strip(), language, now, now),
+                "INSERT INTO jobs(video_id, url, status, language, source, created_at, updated_at) "
+                "VALUES(?, ?, 'queued', ?, ?, ?, ?) ON CONFLICT(video_id) DO NOTHING",
+                (video_id, url.strip(), language, source, now, now),
             )
             conn.execute(
-                "UPDATE jobs SET status='queued', error=NULL, language=?, updated_at=? "
+                "UPDATE jobs SET status='queued', error=NULL, language=?, source=?, updated_at=? "
                 "WHERE video_id=? AND status='failed'",
-                (language, now, video_id),
+                (language, source, now, video_id),
             )
             conn.execute(
-                "UPDATE jobs SET language=?, updated_at=? "
-                "WHERE video_id=? AND status='queued' AND language IS NOT ?",
-                (language, now, video_id, language),
+                "UPDATE jobs SET language=?, source=?, updated_at=? "
+                "WHERE video_id=? AND status='queued' AND (language IS NOT ? OR source IS NOT ?)",
+                (language, source, now, video_id, language, source),
             )
             conn.execute(
-                "UPDATE jobs SET status='queued', error=NULL, progress=NULL, language=?, "
+                "UPDATE jobs SET status='queued', error=NULL, progress=NULL, language=?, source=?, "
                 "updated_at=? WHERE video_id=? AND status IN ('done', 'no_captions') "
-                "AND language IS NOT ?",
-                (language, now, video_id, language),
+                "AND (language IS NOT ? OR source IS NOT ?)",
+                (language, source, now, video_id, language, source),
             )
             return self._one(conn, "SELECT * FROM jobs WHERE video_id=?", video_id)
 

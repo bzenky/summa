@@ -9,7 +9,7 @@ Summarize YouTube videos locally and for free. Paste a link, get timestamped key
 - A background queue (SQLite) that survives restarts, with live progress.
 - A web UI with searchable history, and a CLI over the same database.
 - Re-summarize a video after changing the model, prompts or language.
-- No captions on YouTube? Click **Transcribe audio** to transcribe the video on your CPU with [faster-whisper](https://github.com/SYSTRAN/faster-whisper). The first run downloads the speech model. Pick a different size with `SUMMA_WHISPER_MODEL` (default `small`).
+- Choose **Transcribe the audio** when adding a video, or click **Transcribe audio** on one without captions, to transcribe it on your CPU with [faster-whisper](https://github.com/SYSTRAN/faster-whisper). The first run downloads the speech model. Pick a different size with `SUMMA_WHISPER_MODEL` (default `small`).
 
 ## Requirements
 

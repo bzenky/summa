@@ -2,7 +2,7 @@ import argparse
 import sys
 
 from summa.config import Settings
-from summa.store import Job, Status, Store
+from summa.store import Job, Source, Status, Store
 from summa.summarize import new_client
 from summa.worker import process
 
@@ -22,14 +22,14 @@ def _print_job(job: Job) -> None:
 
 def _add(store: Store, args) -> int:
     for url in args.urls:
-        job = store.enqueue(url, args.lang)
+        job = store.enqueue(url, args.lang, args.source)
         print(f"{job.id}\t{job.status}\t{job.video_id}")
     return 0
 
 
 def _run(store: Store, args) -> int:
     settings = Settings.from_env()
-    job = store.enqueue(args.url, args.lang)
+    job = store.enqueue(args.url, args.lang, args.source)
     if claimed := store.claim(job.id):
         with new_client() as client:
             process(claimed, store, settings, client)
@@ -60,6 +60,13 @@ def _serve(store: Store, args) -> int:
     return 0
 
 
+def _source_flag(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument(
+        "--audio", dest="source", action="store_const", const=Source.AUDIO,
+        default=Source.CAPTIONS, help="transcribe the audio instead of using YouTube captions",
+    )
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="summa", description="Local YouTube summarizer")
     default_language = Settings.from_env().language
@@ -67,10 +74,12 @@ def main(argv: list[str] | None = None) -> int:
     add = sub.add_parser("add", help="queue videos for the server's worker")
     add.add_argument("urls", nargs="+")
     add.add_argument("--lang", default=default_language, help="summary language, or 'auto'")
+    _source_flag(add)
     add.set_defaults(func=_add)
     run = sub.add_parser("run", help="summarize one video now, without a server")
     run.add_argument("url")
     run.add_argument("--lang", default=default_language, help="summary language, or 'auto'")
+    _source_flag(run)
     run.set_defaults(func=_run)
     sub.add_parser("list", help="list saved jobs").set_defaults(func=_list)
     show = sub.add_parser("show", help="show one job")

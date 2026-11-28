@@ -27,6 +27,7 @@ Language = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1,
 class NewJob(BaseModel):
     url: str
     language: Language | None = None
+    source: Source = Source.CAPTIONS
 
 
 class Requeue(BaseModel):
@@ -62,7 +63,7 @@ def create_app(settings: Settings | None = None, start_worker: bool = True) -> F
     @app.post("/api/jobs", status_code=201)
     def add_job(body: NewJob):
         try:
-            job = store.enqueue(body.url, body.language or settings.language)
+            job = store.enqueue(body.url, body.language or settings.language, body.source)
         except ValueError as e:
             raise HTTPException(400, str(e))
         worker.wake()

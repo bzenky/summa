@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { addJob, getConfig, listJobs, type Job } from '../lib/api';
+  import { addJob, getConfig, listJobs, type Job, type Source } from '../lib/api';
   import { searchText } from '../lib/format';
   import { isActiveStatus, startPolling, type Poller } from '../lib/poll';
   import JobCard from './JobCard.svelte';
@@ -24,6 +24,7 @@
   let adding = $state(false);
   let urlErrors = $state<{ url: string; message: string }[]>([]);
   let language = $state('');
+  let source = $state<Source>('captions');
   let serverDefault = $state('');
   let poller: Poller | undefined;
 
@@ -84,7 +85,7 @@
     const failed: { url: string; message: string }[] = [];
     for (const url of lines) {
       try {
-        await addJob(url, language);
+        await addJob(url, language, source);
       } catch (error) {
         failed.push({ url, message: error instanceof Error ? error.message : String(error) });
       }
@@ -116,11 +117,20 @@
       bind:value={language}
       extra={[serverDefault]}
     />
+    <select id="source" aria-label="Transcript source" bind:value={source}>
+      <option value="captions">From YouTube captions</option>
+      <option value="audio">Transcribe the audio</option>
+    </select>
     <button class="primary" type="submit" disabled={adding || !language}>
       {adding ? 'Adding' : 'Summarize'}
     </button>
     <span class="muted hint">Enter to submit, Shift+Enter for a new line</span>
   </div>
+  {#if source === 'audio'}
+    <p class="muted note">
+      Transcribes on this computer. Slower than captions, about 20 minutes per hour of video.
+    </p>
+  {/if}
   {#if urlErrors.length}
     <ul class="errors" role="alert">
       {#each urlErrors as e}
@@ -175,6 +185,11 @@
 
   textarea {
     resize: vertical;
+  }
+
+  .note {
+    margin: 0.5rem 0 0;
+    font-size: 0.9rem;
   }
 
   .row {

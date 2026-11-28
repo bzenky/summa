@@ -247,3 +247,16 @@ def test_saved_transcript_reads_back(store):
     segments = [Segment(0.0, "olá"), Segment(4.5, "mundo")]
     store.save_transcript(job.id, segments)
     assert store.transcript(job.id) == segments
+
+
+def test_enqueue_with_audio_sets_the_source(store):
+    assert store.enqueue(A, EN, Source.AUDIO).source is Source.AUDIO
+
+
+def test_resubmitting_a_finished_video_with_another_source_requeues_it(store):
+    job = store.enqueue(A, EN)
+    store.claim_next()
+    store.finish(job.id, SUMMARY, "m")
+    assert store.enqueue(A, EN).status is Status.DONE
+    again = store.enqueue(A, EN, Source.AUDIO)
+    assert (again.status, again.source, again.summary) == (Status.QUEUED, Source.AUDIO, SUMMARY)

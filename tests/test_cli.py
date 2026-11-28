@@ -24,3 +24,12 @@ def test_show_prints_the_summary_language(tmp_path, monkeypatch, capsys):
     store.finish(job.id, Summary([Topic("t", "e", "00:05")], "s", "French"), "m")
     cli.main(["show", str(job.id)])
     assert "Language: French" in capsys.readouterr().out
+
+
+def test_add_with_audio_flag_transcribes_the_audio(tmp_path, monkeypatch, capsys):
+    db = tmp_path / "s.db"
+    monkeypatch.setenv("SUMMA_DB", str(db))
+    assert cli.main(["add", URL]) == 0
+    assert Store(db).get(1).source == "captions"
+    assert cli.main(["add", "--audio", URL]) == 0
+    assert Store(db).get(1).source == "audio"

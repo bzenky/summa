@@ -66,7 +66,8 @@ const json = (body: unknown): RequestInit => ({
 
 export const getConfig = () => request<{ default_language: string }>('/config');
 
-export const addJob = (url: string, language: string) => request<Job>('/jobs', json({ url, language }));
+export const addJob = (url: string, language: string, source: Source) =>
+  request<Job>('/jobs', json({ url, language, source }));
 
 export const requeueJob = (id: number, changes: { language?: string; source?: Source } = {}) =>
   request<Job>(`/jobs/${id}/requeue`, json(changes));
