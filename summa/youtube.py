@@ -1,5 +1,6 @@
 import re
 from dataclasses import dataclass
+from enum import StrEnum
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
@@ -12,6 +13,11 @@ from youtube_transcript_api import (
 _ID = re.compile(r"[A-Za-z0-9_-]{11}")
 _HOSTS = {"youtube.com", "www.youtube.com", "m.youtube.com", "music.youtube.com"}
 _PATH_PREFIXES = ("shorts", "embed", "live")
+
+
+class Source(StrEnum):
+    CAPTIONS = "captions"
+    AUDIO = "audio"
 
 
 class NoCaptions(Exception):

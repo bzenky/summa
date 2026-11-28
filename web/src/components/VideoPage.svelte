@@ -120,7 +120,7 @@
           {#if job.duration_s != null}<span>{formatDuration(job.duration_s)}</span>{/if}
           {#if language}<span>{languageLabel(language)}</span>{/if}
           {#if job.model}<span>{job.model}</span>{/if}
-          {#if job.source === 'audio'}<span>Transcribed from audio</span>{/if}
+          {#if job.summary?.source === 'audio'}<span>Transcribed from audio</span>{/if}
           <span>Updated {formatDate(job.updated_at)}</span>
           <a href="https://youtu.be/{job.video_id}">Watch on YouTube</a>
         </p>
@@ -146,7 +146,7 @@
     <div class="read">
       {#if active}
         <div class="banner">
-          <Progress {job} />
+          <Progress {job} onchange={() => poller?.refresh()} />
           {#if job.summary}<p class="muted">Re-summarizing. Showing the previous summary.</p>{/if}
         </div>
       {/if}

@@ -12,6 +12,7 @@ export interface Summary {
   topics: Topic[];
   summary: string;
   language: string | null;
+  source: Source;
 }
 
 export interface Job {
@@ -27,6 +28,7 @@ export interface Job {
   summary: Summary | null;
   model: string | null;
   source: Source;
+  cancel_requested: boolean;
   created_at: string;
   updated_at: string;
 }
@@ -71,5 +73,7 @@ export const addJob = (url: string, language: string, source: Source) =>
 
 export const requeueJob = (id: number, changes: { language?: string; source?: Source } = {}) =>
   request<Job>(`/jobs/${id}/requeue`, json(changes));
+
+export const cancelJob = (id: number) => request<Job>(`/jobs/${id}/cancel`, { method: 'POST' });
 
 export const deleteJob = (id: number) => request<void>(`/jobs/${id}`, { method: 'DELETE' });

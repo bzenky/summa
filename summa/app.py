@@ -96,6 +96,14 @@ def create_app(settings: Settings | None = None, start_worker: bool = True) -> F
         worker.wake()
         return _json(job)
 
+    @app.post("/api/jobs/{job_id}/cancel")
+    def cancel_job(job_id: int):
+        existing(job_id)
+        job = store.request_cancel(job_id)
+        if job is None:
+            raise HTTPException(409, "Job is not queued or running")
+        return _json(job)
+
     if DIST.is_dir():
         app.mount("/", StaticFiles(directory=DIST, html=True), name="web")
     else:

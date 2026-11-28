@@ -7,7 +7,7 @@ from dataclasses import asdict, dataclass
 import httpx
 
 from summa.config import Settings
-from summa.youtube import Segment
+from summa.youtube import Segment, Source
 
 BLOCK_SECONDS = 30
 CHARS_PER_TOKEN = 3.5
@@ -38,6 +38,7 @@ class Summary:
     topics: list[Topic]
     summary: str
     language: str | None = None
+    source: Source = Source.CAPTIONS
 
     def to_json(self) -> str:
         return json.dumps(asdict(self))
@@ -50,7 +51,8 @@ class Summary:
                 Topic(str(t["title"]), str(t["explanation"]), t.get("start") or None)
                 for t in data["topics"]
             ]
-            return cls(topics, str(data["summary"]), data.get("language"))
+            source = Source(data.get("source", Source.CAPTIONS))
+            return cls(topics, str(data["summary"]), data.get("language"), source)
         except (ValueError, KeyError, TypeError) as e:
             raise SummaryError(f"Model returned an unusable summary: {e}") from e
 

@@ -5,7 +5,7 @@
   import Progress from './Progress.svelte';
   import StatusBadge from './StatusBadge.svelte';
 
-  let { job }: { job: Job } = $props();
+  let { job, onchange }: { job: Job; onchange?: () => void } = $props();
 
   const active = $derived(job.status === 'queued' || job.status === 'running');
   const language = $derived(shownLanguage(job));
@@ -23,7 +23,7 @@
       <span>{formatDate(job.created_at)}</span>
     </p>
     {#if active}
-      <Progress {job} />
+      <Progress {job} {onchange} />
     {:else if job.status === 'failed'}
       <p class="error clip">{job.error}</p>
     {:else if job.status === 'no_captions'}

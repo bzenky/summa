@@ -7,7 +7,7 @@ from enum import StrEnum
 from pathlib import Path
 
 from summa.summarize import Summary
-from summa.youtube import Metadata, Segment, parse_video_id
+from summa.youtube import Metadata, Segment, Source, parse_video_id
 
 
 class Status(StrEnum):
@@ -16,11 +16,6 @@ class Status(StrEnum):
     DONE = "done"
     NO_CAPTIONS = "no_captions"
     FAILED = "failed"
-
-
-class Source(StrEnum):
-    CAPTIONS = "captions"
-    AUDIO = "audio"
 
 
 _SCHEMA = f"""
@@ -38,6 +33,7 @@ CREATE TABLE IF NOT EXISTS jobs (
     model TEXT,
     source TEXT NOT NULL DEFAULT 'captions',
     transcript_json TEXT,
+    cancel_requested INTEGER NOT NULL DEFAULT 0,
     created_at TEXT,
     updated_at TEXT
 )
@@ -58,6 +54,7 @@ class Job:
     summary: Summary | None
     model: str | None
     source: Source
+    cancel_requested: bool
     created_at: str
     updated_at: str
 
@@ -77,6 +74,7 @@ class Job:
             summary=Summary.from_json(raw) if raw else None,
             model=row["model"],
             source=Source(row["source"]),
+            cancel_requested=bool(row["cancel_requested"]),
             created_at=row["created_at"],
             updated_at=row["updated_at"],
         )
@@ -99,6 +97,10 @@ class Store:
                     conn.execute(f"ALTER TABLE jobs ADD COLUMN {column} TEXT")
             if "source" not in columns:
                 conn.execute("ALTER TABLE jobs ADD COLUMN source TEXT NOT NULL DEFAULT 'captions'")
+            if "cancel_requested" not in columns:
+                conn.execute(
+                    "ALTER TABLE jobs ADD COLUMN cancel_requested INTEGER NOT NULL DEFAULT 0"
+                )
 
     @contextmanager
     def _conn(self):
@@ -173,7 +175,10 @@ class Store:
             )
 
     def _set_status(self, job_id: int, status: Status, **fields) -> None:
-        columns = {"status": status.value, "updated_at": _now(), "progress": None, **fields}
+        columns = {
+            "status": status.value, "updated_at": _now(), "progress": None, "cancel_requested": 0,
+            **fields,
+        }
         assignments = ", ".join(f"{c}=?" for c in columns)
         with self._conn() as conn:
             conn.execute(f"UPDATE jobs SET {assignments} WHERE id=?", (*columns.values(), job_id))
@@ -189,8 +194,50 @@ class Store:
     def fail(self, job_id: int, error: str) -> None:
         self._set_status(job_id, Status.FAILED, error=error)
 
+    def request_cancel(self, job_id: int) -> Job | None:
+        with self._conn() as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            job = self._one(conn, "SELECT * FROM jobs WHERE id=?", job_id)
+            if job is None or job.status not in (Status.QUEUED, Status.RUNNING):
+                return None
+            if job.status is Status.QUEUED:
+                self._restore(conn, job)
+            else:
+                conn.execute("UPDATE jobs SET cancel_requested=1 WHERE id=?", (job_id,))
+            return self._one(conn, "SELECT * FROM jobs WHERE id=?", job_id)
+
+    def cancel_requested(self, job_id: int) -> bool:
+        with self._conn() as conn:
+            row = conn.execute("SELECT cancel_requested FROM jobs WHERE id=?", (job_id,)).fetchone()
+        return bool(row and row["cancel_requested"])
+
+    def mark_cancelled(self, job_id: int) -> None:
+        with self._conn() as conn:
+            if job := self._one(conn, "SELECT * FROM jobs WHERE id=?", job_id):
+                self._restore(conn, job)
+
+    @staticmethod
+    def _restore(conn: sqlite3.Connection, job: Job) -> None:
+        if job.summary:
+            status, error = Status.DONE, None
+            language, source = job.summary.language or job.language, job.summary.source
+        else:
+            status, error, language, source = Status.FAILED, "Cancelled", job.language, job.source
+        conn.execute(
+            "UPDATE jobs SET status=?, error=?, language=?, source=?, progress=NULL, "
+            "cancel_requested=0, updated_at=? WHERE id=?",
+            (status, error, language, source, _now(), job.id),
+        )
+
     def recover(self) -> None:
         with self._conn() as conn:
+            for job in [
+                Job.from_row(r)
+                for r in conn.execute(
+                    "SELECT * FROM jobs WHERE status='running' AND cancel_requested=1"
+                )
+            ]:
+                self._restore(conn, job)
             conn.execute(
                 "UPDATE jobs SET status='queued', progress=NULL, updated_at=? WHERE status='running'", (_now(),)
             )

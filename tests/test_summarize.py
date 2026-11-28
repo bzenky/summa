@@ -14,7 +14,7 @@ from summa.summarize import (
     render_blocks,
     summarize,
 )
-from summa.youtube import Segment
+from summa.youtube import Segment, Source
 
 
 def settings(num_ctx=16384):
@@ -183,3 +183,10 @@ def test_topics_come_back_in_time_order():
 
     result = summarize([Segment(0, "hello")], None, settings(), client_for(lambda r: reply(topics)))
     assert [t.title for t in result.topics] == ["Early", "Late", "Hour", "No stamp"]
+
+
+def test_summary_records_its_source_and_old_summaries_read_as_captions():
+    s = Summary([], "s", "English", Source.AUDIO)
+    assert Summary.from_json(s.to_json()) == s
+    old = '{"topics": [], "summary": "s", "language": "English"}'
+    assert Summary.from_json(old).source is Source.CAPTIONS

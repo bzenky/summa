@@ -172,3 +172,58 @@ def test_audio_with_no_speech_ends_in_no_captions(store, settings, monkeypatch):
     worker.process(job, store, settings, client=None)
     done = store.get(job.id)
     assert (done.status, done.source) == (Status.NO_CAPTIONS, Source.AUDIO)
+
+
+def test_cancel_during_summarizing_keeps_the_previous_summary(store, settings, monkeypatch):
+    old = Summary([Topic("old", "e", "00:00")], "old", "English")
+    job = claimed(store)
+    store.finish(job.id, old, "m:0")
+    store.requeue(job.id, "Spanish")
+    job = store.claim_next()
+
+    def summarize_then_get_cancelled(segments, title, settings, client, on_progress):
+        store.request_cancel(job.id)
+        on_progress("Summarizing part 2 of 3")
+        raise AssertionError("progress must stop a cancelled job")
+
+    monkeypatch.setattr(worker.youtube, "fetch_transcript", lambda vid: [Segment(0, "hi")])
+    monkeypatch.setattr(worker, "summarize", summarize_then_get_cancelled)
+    worker.process(job, store, settings, client=None)
+    done = store.get(job.id)
+    assert (done.status, done.summary, done.model, done.language) == (Status.DONE, old, "m:0", "English")
+
+
+def test_cancel_during_the_last_call_discards_its_result(store, settings, monkeypatch):
+    job = claimed(store)
+
+    def finishes_after_cancel(*a, **k):
+        store.request_cancel(job.id)
+        return Summary([], "new")
+
+    monkeypatch.setattr(worker.youtube, "fetch_transcript", lambda vid: [Segment(0, "hi")])
+    monkeypatch.setattr(worker, "summarize", finishes_after_cancel)
+    worker.process(job, store, settings, client=None)
+    done = store.get(job.id)
+    assert (done.status, done.error, done.summary) == (Status.FAILED, "Cancelled", None)
+
+
+def test_cancel_during_transcription_saves_no_transcript(store, settings, monkeypatch):
+    job = audio_job(store)
+
+    def transcribing(vid, model, on_progress):
+        store.request_cancel(job.id)
+        on_progress("Transcribing audio 40%")
+        raise AssertionError("progress must stop a cancelled job")
+
+    monkeypatch.setattr(worker, "transcribe_audio", transcribing)
+    worker.process(job, store, settings, client=None)
+    assert store.get(job.id).status is Status.FAILED
+    assert store.transcript(job.id) is None
+
+
+def test_finished_summary_records_the_job_source(store, settings, monkeypatch):
+    monkeypatch.setattr(worker, "transcribe_audio", lambda *a: [Segment(0, "spoken")])
+    monkeypatch.setattr(worker, "summarize", lambda *a, **k: Summary([], "s"))
+    job = audio_job(store)
+    worker.process(job, store, settings, client=None)
+    assert store.get(job.id).summary.source is Source.AUDIO

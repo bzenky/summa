@@ -1,5 +1,6 @@
 import dataclasses
 import threading
+from collections.abc import Callable
 
 import httpx
 
@@ -10,33 +11,46 @@ from summa.summarize import new_client, summarize
 from summa.transcribe import transcribe_audio
 
 
+class Cancelled(Exception):
+    pass
+
+
 def process(job: Job, store: Store, settings: Settings, client: httpx.Client) -> None:
     language = job.language or settings.language
     settings = dataclasses.replace(settings, language=language)
+
+    def progress(label: str) -> None:
+        if store.cancel_requested(job.id):
+            raise Cancelled
+        store.set_progress(job.id, label)
+
     try:
-        store.set_progress(job.id, "Fetching video info")
+        progress("Fetching video info")
         meta = youtube.fetch_metadata(job.video_id)
         store.set_metadata(job.id, meta)
-        segments = _transcript(job, store, settings)
-        summary = summarize(
-            segments, meta.title, settings, client, lambda label: store.set_progress(job.id, label)
-        )
-        store.finish(job.id, dataclasses.replace(summary, language=language), settings.model)
+        segments = _transcript(job, store, settings, progress)
+        summary = summarize(segments, meta.title, settings, client, progress)
+        if store.cancel_requested(job.id):
+            raise Cancelled
+        summary = dataclasses.replace(summary, language=language, source=job.source)
+        store.finish(job.id, summary, settings.model)
+    except Cancelled:
+        store.mark_cancelled(job.id)
     except youtube.NoCaptions:
         store.mark_no_captions(job.id)
     except Exception as e:
         store.fail(job.id, str(e) or type(e).__name__)
 
 
-def _transcript(job: Job, store: Store, settings: Settings) -> list[youtube.Segment]:
+def _transcript(
+    job: Job, store: Store, settings: Settings, progress: Callable[[str], None]
+) -> list[youtube.Segment]:
     if job.source is Source.CAPTIONS:
-        store.set_progress(job.id, "Fetching captions")
+        progress("Fetching captions")
         return youtube.fetch_transcript(job.video_id)
     if cached := store.transcript(job.id):
         return cached
-    segments = transcribe_audio(
-        job.video_id, settings.whisper_model, lambda label: store.set_progress(job.id, label)
-    )
+    segments = transcribe_audio(job.video_id, settings.whisper_model, progress)
     store.save_transcript(job.id, segments)
     return segments
 

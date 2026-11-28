@@ -260,3 +260,60 @@ def test_resubmitting_a_finished_video_with_another_source_requeues_it(store):
     assert store.enqueue(A, EN).status is Status.DONE
     again = store.enqueue(A, EN, Source.AUDIO)
     assert (again.status, again.source, again.summary) == (Status.QUEUED, Source.AUDIO, SUMMARY)
+
+
+def test_cancelling_a_queued_resummarize_restores_the_previous_summary(store):
+    job = store.enqueue(A, EN)
+    store.claim_next()
+    english = Summary(SUMMARY.topics, "s", EN)
+    store.finish(job.id, english, "m")
+    store.requeue(job.id, PT, Source.AUDIO)
+    cancelled = store.request_cancel(job.id)
+    assert (cancelled.status, cancelled.summary, cancelled.error) == (Status.DONE, english, None)
+    assert (cancelled.language, cancelled.source) == (EN, Source.CAPTIONS)
+
+
+def test_cancelling_a_restored_summary_keeps_its_own_language_and_source(store):
+    job = store.enqueue(A, EN, Source.AUDIO)
+    store.claim_next()
+    store.finish(job.id, Summary([], "s", EN, Source.AUDIO), "m")
+    store.requeue(job.id, PT, Source.CAPTIONS)
+    cancelled = store.request_cancel(job.id)
+    assert (cancelled.language, cancelled.source) == (EN, Source.AUDIO)
+
+
+def test_cancelling_a_queued_job_with_no_summary_fails_it(store):
+    job = store.enqueue(A, EN)
+    cancelled = store.request_cancel(job.id)
+    assert (cancelled.status, cancelled.error) == (Status.FAILED, "Cancelled")
+    assert store.requeue(job.id).status is Status.QUEUED
+
+
+def test_cancelling_a_running_job_only_flags_it_until_the_worker_stops(store):
+    job = store.enqueue(A, EN)
+    store.claim_next()
+    flagged = store.request_cancel(job.id)
+    assert (flagged.status, flagged.cancel_requested) == (Status.RUNNING, True)
+    assert store.cancel_requested(job.id)
+    store.mark_cancelled(job.id)
+    done = store.get(job.id)
+    assert (done.status, done.error, done.cancel_requested) == (Status.FAILED, "Cancelled", False)
+
+
+def test_only_queued_or_running_jobs_can_be_cancelled(store):
+    job = store.enqueue(A, EN)
+    store.claim_next()
+    store.finish(job.id, SUMMARY, "m")
+    assert store.request_cancel(job.id) is None
+    assert store.request_cancel(999) is None
+
+
+def test_restart_finishes_a_cancel_the_worker_never_saw(store):
+    job = store.enqueue(A, EN)
+    other = store.enqueue(B, EN)
+    store.claim_next()
+    store.claim_next()
+    store.request_cancel(job.id)
+    store.recover()
+    assert store.get(job.id).status is Status.FAILED
+    assert store.get(other.id).status is Status.QUEUED

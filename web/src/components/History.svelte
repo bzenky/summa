@@ -170,7 +170,7 @@
 
   <ul class="list">
     {#each visible as job (job.id)}
-      <JobCard {job} />
+      <JobCard {job} onchange={() => poller?.refresh()} />
     {/each}
   </ul>
 </section>

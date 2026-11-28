@@ -175,3 +175,11 @@ def test_post_with_audio_source(client):
     job = client.post("/api/jobs", json={"url": URL, "source": "audio"}).json()
     assert job["source"] == "audio"
     assert client.post("/api/jobs", json={"url": "https://youtu.be/bbbbbbbbbbb"}).json()["source"] == "captions"
+
+
+def test_cancel_endpoint(client, tmp_path):
+    job = client.post("/api/jobs", json={"url": URL}).json()
+    cancelled = client.post(f"/api/jobs/{job['id']}/cancel")
+    assert (cancelled.status_code, cancelled.json()["error"]) == (200, "Cancelled")
+    assert client.post(f"/api/jobs/{job['id']}/cancel").status_code == 409
+    assert client.post("/api/jobs/99/cancel").status_code == 404
