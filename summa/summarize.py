@@ -13,6 +13,7 @@ CHARS_PER_TOKEN = 3.5
 RESERVED_TOKENS = 3000
 CHUNK_TOKENS = 2000
 TOTAL_TOPICS = 12
+AUTO_LANGUAGE = "auto"
 
 
 class OllamaUnavailable(Exception):
@@ -34,6 +35,7 @@ class Topic:
 class Summary:
     topics: list[Topic]
     summary: str
+    language: str | None = None
 
     def to_json(self) -> str:
         return json.dumps(asdict(self))
@@ -46,7 +48,7 @@ class Summary:
                 Topic(str(t["title"]), str(t["explanation"]), t.get("start") or None)
                 for t in data["topics"]
             ]
-            return cls(topics, str(data["summary"]))
+            return cls(topics, str(data["summary"]), data.get("language"))
         except (ValueError, KeyError, TypeError) as e:
             raise SummaryError(f"Model returned an unusable summary: {e}") from e
 
@@ -151,12 +153,16 @@ def _chat(prompt: str, schema: dict, settings: Settings, client: httpx.Client) -
 
 
 def _system(settings: Settings) -> str:
+    if settings.language == AUTO_LANGUAGE:
+        language = "Write everything in the same language as the transcript."
+    else:
+        language = f"Write everything in {settings.language}."
     return (
         "You summarize YouTube video transcripts. Reply only with JSON matching the schema. "
         "Each topic has a short title, a one-line explanation, and a start timestamp "
         "copied exactly from one of the bracketed timestamps you were given. Never invent "
         "or round a timestamp. The summary is a list of paragraphs. "
-        f"Write everything in {settings.language}."
+        + language
     )
 
 

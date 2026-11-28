@@ -1,11 +1,12 @@
 from contextlib import asynccontextmanager
 from dataclasses import asdict
+from typing import Annotated
 from pathlib import Path
 
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import HTMLResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel
+from pydantic import BaseModel, StringConstraints
 
 from summa.config import Settings
 from summa.store import Job, Store
@@ -20,8 +21,16 @@ NOT_BUILT = (
 )
 
 
+Language = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=40)]
+
+
 class NewJob(BaseModel):
     url: str
+    language: Language | None = None
+
+
+class Requeue(BaseModel):
+    language: Language | None = None
 
 
 def _json(job: Job) -> dict:
@@ -52,11 +61,15 @@ def create_app(settings: Settings | None = None, start_worker: bool = True) -> F
     @app.post("/api/jobs", status_code=201)
     def add_job(body: NewJob):
         try:
-            job = store.enqueue(body.url)
+            job = store.enqueue(body.url, body.language or settings.language)
         except ValueError as e:
             raise HTTPException(400, str(e))
         worker.wake()
         return _json(job)
+
+    @app.get("/api/config")
+    def get_config():
+        return {"default_language": settings.language}
 
     @app.get("/api/jobs")
     def list_jobs():
@@ -72,9 +85,9 @@ def create_app(settings: Settings | None = None, start_worker: bool = True) -> F
         store.delete(job_id)
 
     @app.post("/api/jobs/{job_id}/requeue")
-    def requeue_job(job_id: int):
+    def requeue_job(job_id: int, body: Requeue | None = None):
         existing(job_id)
-        job = store.requeue(job_id)
+        job = store.requeue(job_id, body.language if body else None)
         if job is None:
             raise HTTPException(409, "Job is already queued or running")
         worker.wake()

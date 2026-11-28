@@ -1,3 +1,4 @@
+import dataclasses
 import json
 
 import httpx
@@ -122,3 +123,23 @@ def test_progress_labels_for_parts_then_writing():
     n = len(labels) - 1
     assert n > 1
     assert labels == [f"Summarizing part {i} of {n}" for i in range(1, n + 1)] + ["Writing summary"]
+
+
+@pytest.mark.parametrize(
+    "language, expected",
+    [
+        ("Spanish", "Write everything in Spanish."),
+        ("auto", "Write everything in the same language as the transcript."),
+    ],
+)
+def test_system_prompt_names_the_language_or_follows_the_transcript(language, expected):
+    seen = []
+
+    def handler(request):
+        seen.append(json.loads(request.content)["messages"][0]["content"])
+        return reply()
+
+    cfg = dataclasses.replace(settings(), language=language)
+    summarize([Segment(0, "hello")], "T", cfg, client_for(handler))
+    assert seen[0].endswith(expected)
+    assert ("Spanish" in seen[0]) == (language == "Spanish")

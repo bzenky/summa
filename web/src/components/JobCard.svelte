@@ -1,12 +1,14 @@
 <script lang="ts">
   import type { Job } from '../lib/api';
-  import { formatDate, formatDuration, jobTitle, thumbnail } from '../lib/format';
+  import { formatDate, formatDuration, jobTitle, shownLanguage, thumbnail } from '../lib/format';
+  import { languageLabel } from '../lib/languages';
   import Progress from './Progress.svelte';
   import StatusBadge from './StatusBadge.svelte';
 
   let { job }: { job: Job } = $props();
 
   const active = $derived(job.status === 'queued' || job.status === 'running');
+  const language = $derived(shownLanguage(job));
   const preview = $derived(job.summary?.topics.slice(0, 3).map((t) => t.title) ?? []);
 </script>
 
@@ -17,6 +19,7 @@
     <p class="meta muted">
       <StatusBadge status={job.status} />
       {#if job.duration_s != null}<span>{formatDuration(job.duration_s)}</span>{/if}
+      {#if language}<span>{languageLabel(language)}</span>{/if}
       <span>{formatDate(job.created_at)}</span>
     </p>
     {#if active}

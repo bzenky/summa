@@ -1,8 +1,10 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { ApiError, deleteJob, getJob, requeueJob, type Job } from '../lib/api';
-  import { formatDate, formatDuration, jobTitle, timestampToSeconds } from '../lib/format';
+  import { formatDate, formatDuration, jobTitle, shownLanguage, timestampToSeconds } from '../lib/format';
   import { isActiveStatus, startPolling, type Poller } from '../lib/poll';
+  import { languageLabel } from '../lib/languages';
+  import LanguageSelect from './LanguageSelect.svelte';
   import Player from './Player.svelte';
   import Progress from './Progress.svelte';
   import StatusBadge from './StatusBadge.svelte';
@@ -13,9 +15,11 @@
   let actionError = $state('');
   let busy = $state(false);
   let player = $state<Player>();
+  let target = $state('');
   let poller: Poller | undefined;
 
   const active = $derived(job ? isActiveStatus(job.status) : false);
+  const language = $derived(job ? shownLanguage(job) : null);
 
   onMount(() => {
     const id = Number(new URLSearchParams(location.search).get('id'));
@@ -28,6 +32,7 @@
       (j) => isActiveStatus(j.status),
       (j) => {
         job = j;
+        target ||= shownLanguage(j) ?? '';
         view = 'ready';
       },
       (error) => {
@@ -54,9 +59,9 @@
     busy = false;
   }
 
-  const requeue = () =>
+  const requeue = (language?: string) =>
     act(async () => {
-      job = await requeueJob(job!.id);
+      job = await requeueJob(job!.id, language);
       await poller?.refresh();
     });
 
@@ -86,13 +91,23 @@
   <p class="meta muted">
     <StatusBadge status={job.status} />
     {#if job.duration_s != null}<span>{formatDuration(job.duration_s)}</span>{/if}
+    {#if language}<span>{languageLabel(language)}</span>{/if}
     {#if job.model}<span>{job.model}</span>{/if}
     <span>Updated {formatDate(job.updated_at)}</span>
     <a href="https://youtu.be/{job.video_id}">Watch on YouTube</a>
   </p>
 
   <div class="actions">
-    <button type="button" onclick={requeue} disabled={busy || active}>Re-summarize</button>
+    <button type="button" onclick={() => requeue(target)} disabled={busy || active || !target}>
+      Re-summarize
+    </button>
+    <LanguageSelect
+      id="target-language"
+      label="Re-summarize in"
+      bind:value={target}
+      extra={[language]}
+      disabled={busy || active}
+    />
     <button type="button" class="danger" onclick={remove} disabled={busy}>Delete</button>
   </div>
   {#if actionError}<p class="error" role="alert">{actionError}</p>{/if}
@@ -109,7 +124,7 @@
   {:else if job.status === 'failed'}
     <div class="notice failed" role="alert">
       <p class="error">{job.error}</p>
-      <button type="button" onclick={requeue} disabled={busy}>Retry</button>
+      <button type="button" onclick={() => requeue()} disabled={busy}>Retry</button>
     </div>
   {/if}
 
@@ -157,6 +172,7 @@
 
   .actions {
     display: flex;
+    align-items: center;
     gap: 0.5rem;
     margin: 0.5rem 0 1rem;
   }

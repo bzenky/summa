@@ -9,6 +9,7 @@ export interface Topic {
 export interface Summary {
   topics: Topic[];
   summary: string;
+  language: string | null;
 }
 
 export interface Job {
@@ -20,6 +21,7 @@ export interface Job {
   status: Status;
   error: string | null;
   progress: string | null;
+  language: string | null;
   summary: Summary | null;
   model: string | null;
   created_at: string;
@@ -53,13 +55,17 @@ export const listJobs = () => request<Job[]>('/jobs');
 
 export const getJob = (id: number) => request<Job>(`/jobs/${id}`);
 
-export const addJob = (url: string) =>
-  request<Job>('/jobs', {
-    method: 'POST',
-    headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ url }),
-  });
+const json = (body: unknown): RequestInit => ({
+  method: 'POST',
+  headers: { 'content-type': 'application/json' },
+  body: JSON.stringify(body),
+});
 
-export const requeueJob = (id: number) => request<Job>(`/jobs/${id}/requeue`, { method: 'POST' });
+export const getConfig = () => request<{ default_language: string }>('/config');
+
+export const addJob = (url: string, language: string) => request<Job>('/jobs', json({ url, language }));
+
+export const requeueJob = (id: number, language?: string) =>
+  request<Job>(`/jobs/${id}/requeue`, json({ language }));
 
 export const deleteJob = (id: number) => request<void>(`/jobs/${id}`, { method: 'DELETE' });

@@ -12,6 +12,8 @@ def _print_job(job: Job) -> None:
     if job.error:
         print(f"Error: {job.error}")
     if job.summary:
+        if job.summary.language:
+            print(f"Language: {job.summary.language}")
         print("\nTopics")
         for t in job.summary.topics:
             print(f"  {t.start or '--:--'}  {t.title}: {t.explanation}")
@@ -20,14 +22,14 @@ def _print_job(job: Job) -> None:
 
 def _add(store: Store, args) -> int:
     for url in args.urls:
-        job = store.enqueue(url)
+        job = store.enqueue(url, args.lang)
         print(f"{job.id}\t{job.status}\t{job.video_id}")
     return 0
 
 
 def _run(store: Store, args) -> int:
     settings = Settings.from_env()
-    job = store.enqueue(args.url)
+    job = store.enqueue(args.url, args.lang)
     if claimed := store.claim(job.id):
         with new_client() as client:
             process(claimed, store, settings, client)
@@ -60,12 +62,15 @@ def _serve(store: Store, args) -> int:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="summa", description="Local YouTube summarizer")
+    default_language = Settings.from_env().language
     sub = parser.add_subparsers(dest="command", required=True)
     add = sub.add_parser("add", help="queue videos for the server's worker")
     add.add_argument("urls", nargs="+")
+    add.add_argument("--lang", default=default_language, help="summary language, or 'auto'")
     add.set_defaults(func=_add)
     run = sub.add_parser("run", help="summarize one video now, without a server")
     run.add_argument("url")
+    run.add_argument("--lang", default=default_language, help="summary language, or 'auto'")
     run.set_defaults(func=_run)
     sub.add_parser("list", help="list saved jobs").set_defaults(func=_list)
     show = sub.add_parser("show", help="show one job")

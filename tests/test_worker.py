@@ -1,3 +1,5 @@
+import dataclasses
+
 import pytest
 
 from summa import worker
@@ -7,6 +9,7 @@ from summa.summarize import OllamaUnavailable, Summary, Topic
 from summa.youtube import Metadata, NoCaptions, Segment
 
 URL = "https://youtu.be/aaaaaaaaaaa"
+EN = "English"
 
 
 @pytest.fixture
@@ -25,7 +28,7 @@ def no_network(monkeypatch):
 
 
 def claimed(store):
-    store.enqueue(URL)
+    store.enqueue(URL, EN)
     return store.claim_next()
 
 
@@ -48,7 +51,8 @@ def test_success_stores_summary(store, settings, monkeypatch):
     job = claimed(store)
     worker.process(job, store, settings, client=None)
     done = store.get(job.id)
-    assert (done.status, done.summary, done.model) == (Status.DONE, summary, "m:1")
+    assert (done.status, done.model) == (Status.DONE, "m:1")
+    assert done.summary == dataclasses.replace(summary, language="English")
     assert done.duration_s == 61
 
 
@@ -94,3 +98,21 @@ def test_progress_is_cleared_on_failure(store, settings, monkeypatch):
     monkeypatch.setattr(worker, "summarize", boom)
     worker.process(job, store, settings, client=None)
     assert store.get(job.id).progress is None
+
+
+@pytest.mark.parametrize("requested, used", [("Spanish", "Spanish"), (None, "English")])
+def test_job_language_reaches_the_summarizer_and_is_stored(store, settings, monkeypatch, requested, used):
+    seen = []
+
+    def fake_summarize(segments, title, settings, client, on_progress):
+        seen.append(settings.language)
+        return Summary([Topic("t", "e", "00:00")], "s")
+
+    monkeypatch.setattr(worker.youtube, "fetch_transcript", lambda vid: [Segment(0, "hi")])
+    monkeypatch.setattr(worker, "summarize", fake_summarize)
+    store.enqueue(URL, requested or EN)
+    job = store.claim_next()
+    job = dataclasses.replace(job, language=requested)
+    worker.process(job, store, settings, client=None)
+    assert seen == [used]
+    assert store.get(job.id).summary.language == used

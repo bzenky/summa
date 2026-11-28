@@ -1,9 +1,10 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { addJob, listJobs, type Job } from '../lib/api';
+  import { addJob, getConfig, listJobs, type Job } from '../lib/api';
   import { searchText } from '../lib/format';
   import { isActiveStatus, startPolling, type Poller } from '../lib/poll';
   import JobCard from './JobCard.svelte';
+  import LanguageSelect from './LanguageSelect.svelte';
 
   type FilterKey = 'all' | 'active' | 'done' | 'no_captions' | 'failed';
 
@@ -22,7 +23,25 @@
   let urls = $state('');
   let adding = $state(false);
   let urlErrors = $state<{ url: string; message: string }[]>([]);
+  let language = $state('');
+  let serverDefault = $state('');
   let poller: Poller | undefined;
+
+  const LANGUAGE_KEY = 'summa.language';
+
+  function storedLanguage(): string | null {
+    try {
+      return localStorage.getItem(LANGUAGE_KEY);
+    } catch {
+      return null;
+    }
+  }
+
+  function rememberLanguage(value: string) {
+    try {
+      localStorage.setItem(LANGUAGE_KEY, value);
+    } catch {}
+  }
 
   const indexed = $derived((jobs ?? []).map((job) => ({ job, text: searchText(job) })));
   const needle = $derived(query.trim().toLowerCase());
@@ -33,6 +52,14 @@
   const visible = $derived(searched.filter(filters.find((f) => f.key === filter)!.matches));
 
   onMount(() => {
+    language = storedLanguage() ?? '';
+    getConfig().then(
+      (config) => {
+        serverDefault = config.default_language;
+        language ||= config.default_language;
+      },
+      () => (language ||= 'English'),
+    );
     poller = startPolling(
       listJobs,
       (all) => all.some((j) => isActiveStatus(j.status)),
@@ -53,10 +80,11 @@
       .filter(Boolean);
     if (!lines.length || adding) return;
     adding = true;
+    rememberLanguage(language);
     const failed: { url: string; message: string }[] = [];
     for (const url of lines) {
       try {
-        await addJob(url);
+        await addJob(url, language);
       } catch (error) {
         failed.push({ url, message: error instanceof Error ? error.message : String(error) });
       }
@@ -82,7 +110,13 @@
     onkeydown={onKeydown}
   ></textarea>
   <div class="row">
-    <button class="primary" type="submit" disabled={adding}>
+    <LanguageSelect
+      id="language"
+      label="Summary language"
+      bind:value={language}
+      extra={[serverDefault]}
+    />
+    <button class="primary" type="submit" disabled={adding || !language}>
       {adding ? 'Adding' : 'Summarize'}
     </button>
     <span class="muted hint">Enter to submit, Shift+Enter for a new line</span>

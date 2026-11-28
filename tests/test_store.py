@@ -7,6 +7,7 @@ from summa.summarize import Summary, Topic
 
 A = "https://youtu.be/aaaaaaaaaaa"
 B = "https://youtu.be/bbbbbbbbbbb"
+EN, PT = "English", "Portuguese"
 SUMMARY = Summary([Topic("t", "e", "00:05")], "s")
 
 
@@ -16,8 +17,8 @@ def store(tmp_path):
 
 
 def test_enqueue_is_idempotent(store):
-    first = store.enqueue(A)
-    again = store.enqueue("https://www.youtube.com/watch?v=aaaaaaaaaaa")
+    first = store.enqueue(A, EN)
+    again = store.enqueue("https://www.youtube.com/watch?v=aaaaaaaaaaa", EN)
     assert first.status is Status.QUEUED
     assert again.id == first.id
     assert len(store.list_jobs()) == 1
@@ -25,31 +26,31 @@ def test_enqueue_is_idempotent(store):
 
 def test_enqueue_rejects_bad_url(store):
     with pytest.raises(ValueError):
-        store.enqueue("nope")
+        store.enqueue("nope", EN)
 
 
 def test_enqueue_keeps_finished_jobs_unchanged(store):
-    job = store.enqueue(A)
+    job = store.enqueue(A, EN)
     store.claim_next()
     store.finish(job.id, SUMMARY, "m")
-    again = store.enqueue(A)
+    again = store.enqueue(A, EN)
     assert again.status is Status.DONE
     assert again.summary == SUMMARY
 
 
 def test_enqueue_keeps_no_captions(store):
-    job = store.enqueue(A)
+    job = store.enqueue(A, EN)
     store.claim_next()
     store.mark_no_captions(job.id)
-    assert store.enqueue(A).status is Status.NO_CAPTIONS
+    assert store.enqueue(A, EN).status is Status.NO_CAPTIONS
 
 
 def test_failed_job_requeues_and_clears_error(store):
-    job = store.enqueue(A)
+    job = store.enqueue(A, EN)
     store.claim_next()
     store.fail(job.id, "boom")
     assert store.get(job.id).error == "boom"
-    again = store.enqueue(A)
+    again = store.enqueue(A, EN)
     assert again.id == job.id
     assert again.status is Status.QUEUED
     assert again.error is None
@@ -57,7 +58,7 @@ def test_failed_job_requeues_and_clears_error(store):
 
 def test_claim_next_is_fifo_and_empty_returns_none(store):
     assert store.claim_next() is None
-    a, b = store.enqueue(A), store.enqueue(B)
+    a, b = store.enqueue(A, EN), store.enqueue(B, EN)
     first, second = store.claim_next(), store.claim_next()
     assert (first.id, second.id) == (a.id, b.id)
     assert first.status is Status.RUNNING
@@ -65,21 +66,21 @@ def test_claim_next_is_fifo_and_empty_returns_none(store):
 
 
 def test_recover_resets_running(store):
-    job = store.enqueue(A)
+    job = store.enqueue(A, EN)
     store.claim_next()
     store.recover()
     assert store.get(job.id).status is Status.QUEUED
 
 
 def test_list_newest_first_and_delete(store):
-    a, b = store.enqueue(A), store.enqueue(B)
+    a, b = store.enqueue(A, EN), store.enqueue(B, EN)
     assert [j.id for j in store.list_jobs()] == [b.id, a.id]
     store.delete(a.id)
     assert store.get(a.id) is None
 
 
 def test_claim_by_id_only_once(store):
-    job = store.enqueue("https://youtu.be/jNQXAC9IVRw")
+    job = store.enqueue("https://youtu.be/jNQXAC9IVRw", EN)
     assert store.claim(job.id).status is Status.RUNNING
     assert store.claim(job.id) is None
     assert store.claim_next() is None
@@ -87,7 +88,7 @@ def test_claim_by_id_only_once(store):
 
 @pytest.mark.parametrize("end", ["finish", "no_captions", "fail"])
 def test_requeue_keeps_summary_and_clears_error_and_progress(store, end):
-    job = store.enqueue(A)
+    job = store.enqueue(A, EN)
     store.claim_next()
     store.finish(job.id, SUMMARY, "m")
     store.requeue(job.id)
@@ -106,7 +107,7 @@ def test_requeue_keeps_summary_and_clears_error_and_progress(store, end):
 
 
 def test_requeue_refuses_queued_running_and_unknown(store):
-    job = store.enqueue(A)
+    job = store.enqueue(A, EN)
     assert store.requeue(job.id) is None
     store.claim_next()
     assert store.requeue(job.id) is None
@@ -115,7 +116,7 @@ def test_requeue_refuses_queued_running_and_unknown(store):
 
 
 def test_set_progress_only_applies_while_running(store):
-    job = store.enqueue(A)
+    job = store.enqueue(A, EN)
     store.set_progress(job.id, "Summarizing")
     assert store.get(job.id).progress is None
     store.claim_next()
@@ -142,3 +143,87 @@ def test_opening_a_database_from_before_progress_keeps_its_rows(tmp_path):
     [job] = store.list_jobs()
     assert (job.title, job.summary, job.progress) == ("Old", SUMMARY, None)
     assert Store(path).requeue(job.id).status is Status.QUEUED
+
+
+def finished(store, language=EN, end="finish"):
+    job = store.enqueue(A, language)
+    store.claim_next()
+    if end == "finish":
+        store.finish(job.id, SUMMARY, "m")
+    elif end == "no_captions":
+        store.mark_no_captions(job.id)
+    else:
+        store.fail(job.id, "boom")
+    return job.id
+
+
+def test_new_video_keeps_its_language(store):
+    assert store.enqueue(A, PT).language == PT
+
+
+def test_failed_video_requeues_with_the_new_language(store):
+    job_id = finished(store, end="fail")
+    again = store.enqueue(A, PT)
+    assert (again.id, again.status, again.error, again.language) == (job_id, Status.QUEUED, None, PT)
+
+
+def test_queued_video_takes_the_new_language_and_stays_queued(store):
+    job = store.enqueue(A, EN)
+    again = store.enqueue(A, PT)
+    assert (again.id, again.status, again.language) == (job.id, Status.QUEUED, PT)
+
+
+@pytest.mark.parametrize("end", ["finish", "no_captions"])
+def test_finished_video_in_another_language_requeues_and_keeps_the_summary(store, end):
+    job_id = finished(store, end=end)
+    again = store.enqueue(A, PT)
+    assert (again.id, again.status, again.language) == (job_id, Status.QUEUED, PT)
+    assert (again.error, again.progress) == (None, None)
+    assert again.summary == (SUMMARY if end == "finish" else None)
+
+
+@pytest.mark.parametrize("end", ["finish", "no_captions"])
+def test_finished_video_in_the_same_language_is_unchanged(store, end):
+    finished(store, language=PT, end=end)
+    before = store.get(1)
+    assert store.enqueue(A, PT) == before
+
+
+def test_running_video_is_unchanged_by_another_language(store):
+    store.enqueue(A, EN)
+    store.claim_next()
+    again = store.enqueue(A, PT)
+    assert (again.status, again.language) == (Status.RUNNING, EN)
+
+
+def test_requeue_sets_language_when_given_and_keeps_it_otherwise(store):
+    job_id = finished(store)
+    assert store.requeue(job_id, PT).language == PT
+    store.claim_next()
+    store.finish(job_id, SUMMARY, "m")
+    assert store.requeue(job_id).language == PT
+
+
+def test_opening_a_database_from_before_language_adds_the_column(tmp_path):
+    path = tmp_path / "old.db"
+    conn = sqlite3.connect(path)
+    conn.execute(
+        "CREATE TABLE jobs (id INTEGER PRIMARY KEY, video_id TEXT NOT NULL UNIQUE, "
+        "url TEXT NOT NULL, title TEXT, duration_s INTEGER, status TEXT NOT NULL, "
+        "error TEXT, progress TEXT, result_json TEXT, model TEXT, created_at TEXT, updated_at TEXT)"
+    )
+    conn.execute(
+        "INSERT INTO jobs(video_id, url, title, status, result_json, created_at, updated_at) "
+        "VALUES('aaaaaaaaaaa', 'u', 'Old', 'done', ?, 'x', 'y')",
+        (SUMMARY.to_json(),),
+    )
+    conn.commit()
+    conn.close()
+    [job] = Store(path).list_jobs()
+    assert (job.title, job.summary, job.language) == ("Old", SUMMARY, None)
+    assert Store(path).enqueue(A, PT).status is Status.QUEUED
+
+
+def test_summary_from_before_language_reads_with_none_language():
+    raw = '{"topics": [{"title": "t", "explanation": "e", "start": "00:05"}], "summary": "s"}'
+    assert Summary.from_json(raw) == SUMMARY

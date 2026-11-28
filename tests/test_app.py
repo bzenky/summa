@@ -111,3 +111,48 @@ def test_missing_build_gives_503_page_and_api_still_works(client, tmp_path, monk
         assert res.status_code == 503
         assert "npm --prefix web run build" in res.text
         assert c.get("/api/jobs").status_code == 200
+
+
+def test_missing_language_uses_the_server_default(client):
+    assert client.post("/api/jobs", json={"url": URL}).json()["language"] == "English"
+
+
+def test_language_is_stored_trimmed(client):
+    job = client.post("/api/jobs", json={"url": URL, "language": "  Spanish "}).json()
+    assert client.get(f"/api/jobs/{job['id']}").json()["language"] == "Spanish"
+
+
+@pytest.mark.parametrize("language", ["", "   ", "x" * 41])
+def test_bad_language_is_rejected(client, language):
+    assert client.post("/api/jobs", json={"url": URL, "language": language}).status_code == 422
+    assert client.get("/api/jobs").json() == []
+
+
+def test_posting_a_finished_video_in_another_language_requeues_it(client, tmp_path):
+    summary = Summary([Topic("t", "e", "00:05")], "s")
+    job_id = finish_job(client, tmp_path, lambda s, i: s.finish(i, summary, "m"))
+    same = client.post("/api/jobs", json={"url": URL, "language": "English"}).json()
+    assert same["status"] == "done"
+    other = client.post("/api/jobs", json={"url": URL, "language": "auto"}).json()
+    assert (other["id"], other["status"], other["language"]) == (job_id, "queued", "auto")
+    assert other["summary"]["summary"] == "s"
+
+
+def test_requeue_with_a_language_changes_it(client, tmp_path):
+    job_id = finish_job(client, tmp_path, lambda s, i: s.fail(i, "boom"))
+    requeued = client.post(f"/api/jobs/{job_id}/requeue", json={"language": "French"})
+    assert (requeued.status_code, requeued.json()["language"]) == (200, "French")
+
+
+def test_requeue_without_a_language_keeps_it(client, tmp_path):
+    job_id = finish_job(client, tmp_path, lambda s, i: s.fail(i, "boom"))
+    assert client.post(f"/api/jobs/{job_id}/requeue", json={}).json()["language"] == "English"
+
+
+def test_requeue_rejects_a_bad_language(client, tmp_path):
+    job_id = finish_job(client, tmp_path, lambda s, i: s.fail(i, "boom"))
+    assert client.post(f"/api/jobs/{job_id}/requeue", json={"language": ""}).status_code == 422
+
+
+def test_config_reports_the_default_language(client):
+    assert client.get("/api/config").json() == {"default_language": "English"}

@@ -27,6 +27,7 @@ CREATE TABLE IF NOT EXISTS jobs (
     status TEXT NOT NULL CHECK(status IN ({", ".join(f"'{s.value}'" for s in Status)})),
     error TEXT,
     progress TEXT,
+    language TEXT,
     result_json TEXT,
     model TEXT,
     created_at TEXT,
@@ -45,6 +46,7 @@ class Job:
     status: Status
     error: str | None
     progress: str | None
+    language: str | None
     summary: Summary | None
     model: str | None
     created_at: str
@@ -62,6 +64,7 @@ class Job:
             status=Status(row["status"]),
             error=row["error"],
             progress=row["progress"],
+            language=row["language"],
             summary=Summary.from_json(raw) if raw else None,
             model=row["model"],
             created_at=row["created_at"],
@@ -81,8 +84,9 @@ class Store:
             conn.execute("PRAGMA journal_mode=WAL")
             conn.execute(_SCHEMA)
             columns = {row["name"] for row in conn.execute("PRAGMA table_info(jobs)")}
-            if "progress" not in columns:
-                conn.execute("ALTER TABLE jobs ADD COLUMN progress TEXT")
+            for column in ("progress", "language"):
+                if column not in columns:
+                    conn.execute(f"ALTER TABLE jobs ADD COLUMN {column} TEXT")
 
     @contextmanager
     def _conn(self):
@@ -95,20 +99,31 @@ class Store:
         row = conn.execute(sql, args).fetchone()
         return Job.from_row(row) if row else None
 
-    def enqueue(self, url: str) -> Job:
+    def enqueue(self, url: str, language: str) -> Job:
         video_id = parse_video_id(url)
         now = _now()
         with self._conn() as conn:
             conn.execute("BEGIN IMMEDIATE")
             conn.execute(
-                "INSERT INTO jobs(video_id, url, status, created_at, updated_at) "
-                "VALUES(?, ?, 'queued', ?, ?) ON CONFLICT(video_id) DO NOTHING",
-                (video_id, url.strip(), now, now),
+                "INSERT INTO jobs(video_id, url, status, language, created_at, updated_at) "
+                "VALUES(?, ?, 'queued', ?, ?, ?) ON CONFLICT(video_id) DO NOTHING",
+                (video_id, url.strip(), language, now, now),
             )
             conn.execute(
-                "UPDATE jobs SET status='queued', error=NULL, updated_at=? "
+                "UPDATE jobs SET status='queued', error=NULL, language=?, updated_at=? "
                 "WHERE video_id=? AND status='failed'",
-                (now, video_id),
+                (language, now, video_id),
+            )
+            conn.execute(
+                "UPDATE jobs SET language=?, updated_at=? "
+                "WHERE video_id=? AND status='queued' AND language IS NOT ?",
+                (language, now, video_id, language),
+            )
+            conn.execute(
+                "UPDATE jobs SET status='queued', error=NULL, progress=NULL, language=?, "
+                "updated_at=? WHERE video_id=? AND status IN ('done', 'no_captions') "
+                "AND language IS NOT ?",
+                (language, now, video_id, language),
             )
             return self._one(conn, "SELECT * FROM jobs WHERE video_id=?", video_id)
 
@@ -168,12 +183,14 @@ class Store:
                 "UPDATE jobs SET status='queued', progress=NULL, updated_at=? WHERE status='running'", (_now(),)
             )
 
-    def requeue(self, job_id: int) -> Job | None:
+    def requeue(self, job_id: int, language: str | None = None) -> Job | None:
         with self._conn() as conn:
             return self._one(
                 conn,
-                "UPDATE jobs SET status='queued', error=NULL, progress=NULL, updated_at=? "
+                "UPDATE jobs SET status='queued', error=NULL, progress=NULL, "
+                "language=COALESCE(?, language), updated_at=? "
                 "WHERE id=? AND status IN ('done', 'failed', 'no_captions') RETURNING *",
+                language,
                 _now(),
                 job_id,
             )

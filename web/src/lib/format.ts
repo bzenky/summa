@@ -26,6 +26,8 @@ export function timestampToSeconds(stamp: string | null): number | null {
 
 export const thumbnail = (videoId: string) => `https://i.ytimg.com/vi/${videoId}/mqdefault.jpg`;
 
+export const shownLanguage = (job: Job) => job.summary?.language ?? job.language;
+
 export const jobTitle = (job: Job) => job.title ?? job.video_id;
 
 export function searchText(job: Job): string {

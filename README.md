@@ -11,7 +11,8 @@ It is built for getting through a backlog: queue several links, read the results
 - A background queue backed by SQLite. Jobs survive restarts.
 - A web UI: paste several links at once, search and filter the history, and follow live progress ("Summarizing part 3 of 8").
 - A page per video with an embedded player. Clicking a topic's timestamp seeks the player.
-- Re-summarize a saved video after you change the model or prompts. The old summary stays visible until the new one is ready.
+- Choose the summary language for each video, or let it follow the video's own language. Each video shows the language of its summary.
+- Re-summarize a saved video after you change the model or prompts, or to read it in another language. The old summary stays visible until the new one is ready.
 - A command-line interface for the same database.
 
 ## Requirements
@@ -57,6 +58,8 @@ summa list          # list saved videos
 summa show ID       # print one saved summary
 ```
 
+`summa run` and `summa add` take `--lang LANGUAGE`, for example `summa add --lang Spanish URL`. Use `--lang auto` to write the summary in the language of the video. Adding a saved video in another language queues it again with that language.
+
 To run the server without the service, stop the service, build the web UI with `npm --prefix web install && npm --prefix web run build`, and run `summa serve`.
 
 ## Configuration
@@ -69,7 +72,7 @@ Set these environment variables. For the service, add them to its unit with `sys
 | `SUMMA_OLLAMA_URL` | `http://localhost:11434` | Ollama server |
 | `SUMMA_MODEL` | `qwen2.5:7b` | Ollama model |
 | `SUMMA_NUM_CTX` | `16384` | Context window, in tokens |
-| `SUMMA_LANGUAGE` | `English` | Language of the topics and summary |
+| `SUMMA_LANGUAGE` | `English` | Default language of the topics and summary. The web UI and `--lang` can override it per video |
 | `SUMMA_NUM_GPU` | unset | Layers on the GPU. Unset lets Ollama decide. `0` runs on the CPU only |
 
 ## How it works

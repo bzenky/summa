@@ -1,3 +1,4 @@
+import dataclasses
 import threading
 
 import httpx
@@ -9,6 +10,8 @@ from summa.summarize import new_client, summarize
 
 
 def process(job: Job, store: Store, settings: Settings, client: httpx.Client) -> None:
+    language = job.language or settings.language
+    settings = dataclasses.replace(settings, language=language)
     try:
         store.set_progress(job.id, "Fetching video info")
         meta = youtube.fetch_metadata(job.video_id)
@@ -18,7 +21,7 @@ def process(job: Job, store: Store, settings: Settings, client: httpx.Client) ->
         summary = summarize(
             segments, meta.title, settings, client, lambda label: store.set_progress(job.id, label)
         )
-        store.finish(job.id, summary, settings.model)
+        store.finish(job.id, dataclasses.replace(summary, language=language), settings.model)
     except youtube.NoCaptions:
         store.mark_no_captions(job.id)
     except Exception as e:
