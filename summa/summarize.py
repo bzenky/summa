@@ -1,3 +1,4 @@
+import dataclasses
 import json
 import math
 from collections.abc import Callable
@@ -81,6 +82,20 @@ def _schema(max_topics: int, paragraphs: tuple[int, int]) -> dict:
 
 WHOLE_SCHEMA = _schema(max_topics=TOTAL_TOPICS, paragraphs=(2, 4))
 MERGE_SCHEMA = _schema(max_topics=0, paragraphs=(2, 4))
+
+
+def _seconds(timestamp: str | None) -> float:
+    try:
+        total = 0
+        for part in (timestamp or "").split(":"):
+            total = total * 60 + int(part)
+        return total
+    except ValueError:
+        return math.inf
+
+
+def _in_time_order(summary: Summary) -> Summary:
+    return dataclasses.replace(summary, topics=sorted(summary.topics, key=lambda t: _seconds(t.start)))
 
 
 def format_timestamp(seconds: float) -> str:
@@ -227,14 +242,14 @@ def summarize(
     chunks = _chunks(render_blocks(segments), budget)
     if len(chunks) == 1:
         on_progress("Summarizing")
-        return _whole(title, chunks[0], settings, client)
+        return _in_time_order(_whole(title, chunks[0], settings, client))
     per_part = min(4, max(2, math.ceil(TOTAL_TOPICS / len(chunks))))
     parts = []
     for i, chunk in enumerate(chunks, 1):
         on_progress(f"Summarizing part {i} of {len(chunks)}")
         parts.append(_part(title, chunk, per_part, settings, client))
     on_progress("Writing summary")
-    return _merge(title, chunks, parts, settings, client)
+    return _in_time_order(_merge(title, chunks, parts, settings, client))
 
 
 def new_client() -> httpx.Client:

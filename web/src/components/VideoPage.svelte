@@ -197,31 +197,43 @@
     margin: 0;
     display: flex;
     flex-direction: column;
-    gap: 0.75rem;
+    gap: 1.1rem;
   }
 
   .topics li {
     display: flex;
-    gap: 0.75rem;
-    align-items: baseline;
+    gap: 1rem;
+    align-items: center;
+  }
+
+  .topics li > div {
+    display: flex;
+    flex-direction: column;
+    gap: 0.2rem;
+    min-width: 0;
+  }
+
+  .topics strong {
+    line-height: 1.35;
   }
 
   .topics p {
     margin: 0;
     color: var(--muted);
+    font-size: 0.95rem;
+    line-height: 1.55;
   }
 
   .stamp {
     flex: none;
-    min-width: 4.5rem;
-    padding: 0.15rem 0.5rem;
+    min-width: 4.25rem;
+    padding: 0.2rem 0.55rem;
+    font-size: 0.85rem;
+    line-height: 1.2;
     font-variant-numeric: tabular-nums;
     text-align: center;
     color: var(--accent);
-  }
-
-  span.stamp {
-    padding: 0.15rem 0.5rem;
+    border-radius: 999px;
   }
 
   .paragraph {

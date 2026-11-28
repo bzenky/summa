@@ -143,3 +143,15 @@ def test_system_prompt_names_the_language_or_follows_the_transcript(language, ex
     summarize([Segment(0, "hello")], "T", cfg, client_for(handler))
     assert seen[0].endswith(expected)
     assert ("Spanish" in seen[0]) == (language == "Spanish")
+
+
+def test_topics_come_back_in_time_order():
+    topics = [
+        {"title": "Late", "explanation": "e", "start": "10:57"},
+        {"title": "No stamp", "explanation": "e", "start": ""},
+        {"title": "Early", "explanation": "e", "start": "09:24"},
+        {"title": "Hour", "explanation": "e", "start": "1:00:05"},
+    ]
+
+    result = summarize([Segment(0, "hello")], None, settings(), client_for(lambda r: reply(topics)))
+    assert [t.title for t in result.topics] == ["Early", "Late", "Hour", "No stamp"]
