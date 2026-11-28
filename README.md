@@ -1,6 +1,6 @@
 # summa
 
-summa summarizes YouTube videos on your own machine, at no cost. Paste a link and get the key topics, each with a timestamp, plus a short summary. It reads the video's captions and runs a local model through [Ollama](https://ollama.com), so no API key or paid service is involved.
+summa summarizes YouTube videos on your own machine, at no cost. Paste a link and get the key topics, each with a timestamp, plus a short summary. It reads the video's captions and runs a local model of your choice through [Ollama](https://ollama.com), so no API key or paid service is involved.
 
 It is built for getting through a backlog: queue several links, read the results later, and reopen any past summary from the history.
 
@@ -20,16 +20,23 @@ It is built for getting through a backlog: queue several links, read the results
 - Linux or WSL 2. The background service needs systemd user services.
 - Python 3.12 or later.
 - Node.js 22.23.4 or later, to build the web UI.
-- [Ollama](https://ollama.com) with a model pulled. The default is `qwen2.5:7b`.
-- An NVIDIA GPU is optional. A 4 GB card runs a 7B model split across GPU and RAM, and the CPU alone also works, more slowly.
+- [Ollama](https://ollama.com) with at least one model pulled. See [Choose a model](#choose-a-model).
+- A GPU is optional. Ollama also runs on the CPU, more slowly.
 
 ## Setup
 
 ```
 git clone https://github.com/bzenky/summa.git && cd summa
 python3 -m venv .venv && .venv/bin/pip install -e '.[dev]'
-ollama pull qwen2.5:7b
+ollama pull MODEL            # for example: ollama pull qwen2.5:7b
 ./scripts/install-service.sh
+```
+
+If you pulled a model other than `qwen2.5:7b`, tell the service to use it. Run `systemctl --user edit summa`, add these lines, and then run `systemctl --user restart summa`:
+
+```
+[Service]
+Environment=SUMMA_MODEL=MODEL
 ```
 
 `install-service.sh` installs the web UI's dependencies, then installs and starts a systemd user service. The service builds the web UI and runs `summa serve`. The script also links `summa` into `~/.local/bin`, so the command works in any terminal without activating the virtual environment.
@@ -62,6 +69,31 @@ summa show ID       # print one saved summary
 
 To run the server without the service, stop the service, build the web UI with `npm --prefix web install && npm --prefix web run build`, and run `summa serve`.
 
+## Choose a model
+
+summa works with any chat model in the [Ollama library](https://ollama.com/library). Pick one that fits your hardware and your languages:
+
+- **Memory.** The model should fit in your GPU memory, or in GPU memory plus RAM. A model that spills into RAM still works, but it is slower.
+- **Size.** Larger models write better topics and repeat themselves less. Smaller models finish sooner.
+- **Language.** If you read summaries in a language other than English, choose a model that is good in that language.
+- **Context.** `SUMMA_NUM_CTX` sets how much text the model reads at once. A larger value uses more memory.
+
+To compare models, set `SUMMA_MODEL`, restart the service, and re-summarize the same video from its page. Each summary records the model that wrote it.
+
+### What we use
+
+summa is developed and used daily on this setup:
+
+| | |
+| --- | --- |
+| Model | `qwen2.5:7b` (Q4_K_M quantization, 4.7 GB) |
+| Context | `SUMMA_NUM_CTX=16384` |
+| GPU | NVIDIA GeForce GTX 1050 Ti, 4 GB |
+| CPU and RAM | AMD Ryzen 7 5700G, 16 GB |
+| System | summa in WSL 2, Ollama on Windows |
+
+The model does not fit in 4 GB, so Ollama splits it across the GPU and RAM. `qwen2.5:7b` is also the default when `SUMMA_MODEL` is unset.
+
 ## Configuration
 
 Set these environment variables. For the service, add them to its unit with `systemctl --user edit summa`.
@@ -70,7 +102,7 @@ Set these environment variables. For the service, add them to its unit with `sys
 | --- | --- | --- |
 | `SUMMA_DB` | `~/.local/share/summa/summa.db` | Database file |
 | `SUMMA_OLLAMA_URL` | `http://localhost:11434` | Ollama server |
-| `SUMMA_MODEL` | `qwen2.5:7b` | Ollama model |
+| `SUMMA_MODEL` | `qwen2.5:7b` | Ollama model. See [Choose a model](#choose-a-model) |
 | `SUMMA_NUM_CTX` | `16384` | Context window, in tokens |
 | `SUMMA_LANGUAGE` | `English` | Default language of the topics and summary. The web UI and `--lang` can override it per video |
 | `SUMMA_NUM_GPU` | unset | Layers on the GPU. Unset lets Ollama decide. `0` runs on the CPU only |
@@ -89,7 +121,7 @@ Every model call uses Ollama's structured output with a JSON schema, so the resp
 - summa uses captions only. A video with no captions shows "No captions available".
 - YouTube often blocks requests from cloud and datacenter IP addresses. Run summa on a home connection.
 - Slides, demos and code shown on screen are not in the captions, so they are not in the summary.
-- Quality depends on the model. A 7B model is fast but can repeat itself. A larger model is slower and usually better.
+- Quality depends on the model. See [Choose a model](#choose-a-model).
 - summa supports YouTube only.
 
 ## Ollama on Windows with summa in WSL
