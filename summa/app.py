@@ -1,0 +1,77 @@
+from contextlib import asynccontextmanager
+from dataclasses import asdict
+from pathlib import Path
+
+from fastapi import FastAPI, HTTPException
+from fastapi.responses import FileResponse
+from pydantic import BaseModel
+
+from summa.config import Settings
+from summa.store import Job, Store
+from summa.worker import Worker
+
+INDEX = Path(__file__).parent / "static" / "index.html"
+
+
+class NewJob(BaseModel):
+    url: str
+
+
+def _json(job: Job) -> dict:
+    return asdict(job)
+
+
+def create_app(settings: Settings | None = None, start_worker: bool = True) -> FastAPI:
+    settings = settings or Settings.from_env()
+    store = Store(settings.db_path)
+    worker = Worker(store, settings)
+
+    @asynccontextmanager
+    async def lifespan(app: FastAPI):
+        store.recover()
+        if start_worker:
+            worker.start()
+        yield
+        worker.stop()
+
+    app = FastAPI(title="summa", lifespan=lifespan)
+
+    def existing(job_id: int) -> Job:
+        job = store.get(job_id)
+        if job is None:
+            raise HTTPException(404, "No such job")
+        return job
+
+    @app.get("/")
+    def index():
+        return FileResponse(INDEX)
+
+    @app.post("/api/jobs", status_code=201)
+    def add_job(body: NewJob):
+        try:
+            job = store.enqueue(body.url)
+        except ValueError as e:
+            raise HTTPException(400, str(e))
+        worker.wake()
+        return _json(job)
+
+    @app.get("/api/jobs")
+    def list_jobs():
+        return [_json(j) for j in store.list_jobs()]
+
+    @app.get("/api/jobs/{job_id}")
+    def get_job(job_id: int):
+        return _json(existing(job_id))
+
+    @app.delete("/api/jobs/{job_id}", status_code=204)
+    def delete_job(job_id: int):
+        existing(job_id)
+        store.delete(job_id)
+
+    @app.post("/api/jobs/{job_id}/retry")
+    def retry_job(job_id: int):
+        job = store.enqueue(existing(job_id).url)
+        worker.wake()
+        return _json(job)
+
+    return app

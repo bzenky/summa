@@ -1,0 +1,87 @@
+import json
+
+import httpx
+import pytest
+
+from summa.config import Settings
+from summa.summarize import OllamaUnavailable, Summary, SummaryError, render_blocks, summarize
+from summa.youtube import Segment
+
+
+def settings(num_ctx=16384):
+    return Settings(db_path=None, ollama_url="http://ollama.test", model="m:1", num_ctx=num_ctx, language="English")
+
+
+def reply(topics=None, summary="sum"):
+    topics = topics if topics is not None else [{"title": "T", "explanation": "E", "start": "00:00"}]
+    body = {"message": {"content": json.dumps({"topics": topics, "summary": summary})}}
+    return httpx.Response(200, json=body)
+
+
+def client_for(handler):
+    return httpx.Client(transport=httpx.MockTransport(handler))
+
+
+def test_render_blocks_merges_into_30s_blocks():
+    segs = [Segment(0, "a"), Segment(10, "b"), Segment(31, "c"), Segment(3700, "d")]
+    assert render_blocks(segs) == ["[00:00] a b", "[00:31] c", "[1:01:40] d"]
+
+
+def test_short_transcript_makes_one_call_and_parses():
+    seen = []
+
+    def handler(request):
+        seen.append(json.loads(request.content))
+        return reply()
+
+    result = summarize([Segment(0, "hello")], "Title", settings(), client_for(handler))
+    assert len(seen) == 1
+    assert seen[0]["stream"] is False
+    assert seen[0]["options"]["num_ctx"] == 16384
+    assert seen[0]["format"]["required"] == ["topics", "summary"]
+    assert result.summary == "sum"
+    assert result.topics[0].title == "T"
+
+
+def test_long_transcript_maps_then_reduces():
+    calls = []
+
+    def handler(request):
+        calls.append(json.loads(request.content)["messages"][-1]["content"])
+        return reply()
+
+    segs = [Segment(i * 40, "word " * 200) for i in range(20)]
+    summarize(segs, "Title", settings(num_ctx=3000 + 1500), client_for(handler))
+    reduce_calls = [c for c in calls if "consecutive parts" in c]
+    assert len(reduce_calls) == 1
+    assert len(calls) - 1 > 1
+    assert calls[-1] is reduce_calls[0]
+
+
+def test_connection_error_raises_unavailable():
+    def handler(request):
+        raise httpx.ConnectError("refused")
+
+    with pytest.raises(OllamaUnavailable, match="Ollama not reachable at http://ollama.test"):
+        summarize([Segment(0, "x")], None, settings(), client_for(handler))
+
+
+def test_missing_model_names_pull_command():
+    def handler(request):
+        return httpx.Response(404, json={"error": "model 'm:1' not found"})
+
+    with pytest.raises(OllamaUnavailable, match="ollama pull m:1"):
+        summarize([Segment(0, "x")], None, settings(), client_for(handler))
+
+
+def test_bad_json_raises_clear_error():
+    def handler(request):
+        return httpx.Response(200, json={"message": {"content": "not json"}})
+
+    with pytest.raises(SummaryError):
+        summarize([Segment(0, "x")], None, settings(), client_for(handler))
+
+
+def test_summary_json_roundtrip():
+    s = Summary.from_json(reply().json()["message"]["content"])
+    assert Summary.from_json(s.to_json()) == s

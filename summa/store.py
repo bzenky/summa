@@ -1,0 +1,169 @@
+import sqlite3
+from contextlib import closing, contextmanager
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from enum import StrEnum
+from pathlib import Path
+
+from summa.summarize import Summary
+from summa.youtube import Metadata, parse_video_id
+
+
+class Status(StrEnum):
+    QUEUED = "queued"
+    RUNNING = "running"
+    DONE = "done"
+    NO_CAPTIONS = "no_captions"
+    FAILED = "failed"
+
+
+_SCHEMA = f"""
+CREATE TABLE IF NOT EXISTS jobs (
+    id INTEGER PRIMARY KEY,
+    video_id TEXT NOT NULL UNIQUE,
+    url TEXT NOT NULL,
+    title TEXT,
+    duration_s INTEGER,
+    status TEXT NOT NULL CHECK(status IN ({", ".join(f"'{s.value}'" for s in Status)})),
+    error TEXT,
+    result_json TEXT,
+    model TEXT,
+    created_at TEXT,
+    updated_at TEXT
+)
+"""
+
+
+@dataclass(frozen=True)
+class Job:
+    id: int
+    video_id: str
+    url: str
+    title: str | None
+    duration_s: int | None
+    status: Status
+    error: str | None
+    summary: Summary | None
+    model: str | None
+    created_at: str
+    updated_at: str
+
+    @classmethod
+    def from_row(cls, row: sqlite3.Row) -> "Job":
+        raw = row["result_json"]
+        return cls(
+            id=row["id"],
+            video_id=row["video_id"],
+            url=row["url"],
+            title=row["title"],
+            duration_s=row["duration_s"],
+            status=Status(row["status"]),
+            error=row["error"],
+            summary=Summary.from_json(raw) if raw else None,
+            model=row["model"],
+            created_at=row["created_at"],
+            updated_at=row["updated_at"],
+        )
+
+
+def _now() -> str:
+    return datetime.now(UTC).isoformat(timespec="seconds")
+
+
+class Store:
+    def __init__(self, db_path: Path):
+        self.db_path = db_path
+        db_path.parent.mkdir(parents=True, exist_ok=True)
+        with self._conn() as conn:
+            conn.execute("PRAGMA journal_mode=WAL")
+            conn.execute(_SCHEMA)
+
+    @contextmanager
+    def _conn(self):
+        with closing(sqlite3.connect(self.db_path, timeout=30)) as conn:
+            conn.row_factory = sqlite3.Row
+            with conn:
+                yield conn
+
+    def _one(self, conn: sqlite3.Connection, sql: str, *args) -> Job | None:
+        row = conn.execute(sql, args).fetchone()
+        return Job.from_row(row) if row else None
+
+    def enqueue(self, url: str) -> Job:
+        video_id = parse_video_id(url)
+        now = _now()
+        with self._conn() as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            conn.execute(
+                "INSERT INTO jobs(video_id, url, status, created_at, updated_at) "
+                "VALUES(?, ?, 'queued', ?, ?) ON CONFLICT(video_id) DO NOTHING",
+                (video_id, url.strip(), now, now),
+            )
+            conn.execute(
+                "UPDATE jobs SET status='queued', error=NULL, updated_at=? "
+                "WHERE video_id=? AND status='failed'",
+                (now, video_id),
+            )
+            return self._one(conn, "SELECT * FROM jobs WHERE video_id=?", video_id)
+
+    def claim_next(self) -> Job | None:
+        with self._conn() as conn:
+            return self._one(
+                conn,
+                "UPDATE jobs SET status='running', updated_at=? WHERE id = "
+                "(SELECT id FROM jobs WHERE status='queued' ORDER BY id LIMIT 1) RETURNING *",
+                _now(),
+            )
+
+    def claim(self, job_id: int) -> Job | None:
+        with self._conn() as conn:
+            return self._one(
+                conn,
+                "UPDATE jobs SET status='running', updated_at=? "
+                "WHERE id=? AND status='queued' RETURNING *",
+                _now(),
+                job_id,
+            )
+
+    def set_metadata(self, job_id: int, meta: Metadata) -> None:
+        with self._conn() as conn:
+            conn.execute(
+                "UPDATE jobs SET title=?, duration_s=?, updated_at=? WHERE id=?",
+                (meta.title, meta.duration_s, _now(), job_id),
+            )
+
+    def _set_status(self, job_id: int, status: Status, **fields) -> None:
+        columns = {"status": status.value, "updated_at": _now(), **fields}
+        assignments = ", ".join(f"{c}=?" for c in columns)
+        with self._conn() as conn:
+            conn.execute(f"UPDATE jobs SET {assignments} WHERE id=?", (*columns.values(), job_id))
+
+    def finish(self, job_id: int, summary: Summary, model: str) -> None:
+        self._set_status(
+            job_id, Status.DONE, result_json=summary.to_json(), model=model, error=None
+        )
+
+    def mark_no_captions(self, job_id: int) -> None:
+        self._set_status(job_id, Status.NO_CAPTIONS)
+
+    def fail(self, job_id: int, error: str) -> None:
+        self._set_status(job_id, Status.FAILED, error=error)
+
+    def recover(self) -> None:
+        with self._conn() as conn:
+            conn.execute(
+                "UPDATE jobs SET status='queued', updated_at=? WHERE status='running'", (_now(),)
+            )
+
+    def list_jobs(self) -> list[Job]:
+        with self._conn() as conn:
+            rows = conn.execute("SELECT * FROM jobs ORDER BY id DESC").fetchall()
+        return [Job.from_row(r) for r in rows]
+
+    def get(self, job_id: int) -> Job | None:
+        with self._conn() as conn:
+            return self._one(conn, "SELECT * FROM jobs WHERE id=?", job_id)
+
+    def delete(self, job_id: int) -> None:
+        with self._conn() as conn:
+            conn.execute("DELETE FROM jobs WHERE id=?", (job_id,))
