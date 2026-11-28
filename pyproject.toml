@@ -6,6 +6,8 @@ build-backend = "setuptools.build_meta"
 name = "summa"
 version = "0.1.0"
 description = "Local, zero-cost YouTube summarizer"
+readme = "README.md"
+license = "MIT"
 requires-python = ">=3.12"
 dependencies = [
     "fastapi",
