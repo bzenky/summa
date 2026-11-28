@@ -32,7 +32,7 @@ The web page takes several URLs, one per line, and shows history with topics lin
 | `SUMMA_LANGUAGE` | `English` (language of the summary) |
 | `SUMMA_NUM_GPU` | unset (Ollama decides). `0` runs on CPU only |
 
-Transcripts longer than `SUMMA_NUM_CTX` minus 3000 tokens are summarized in chunks, then merged.
+Transcripts over about 2,000 tokens (roughly 8 minutes of speech) are split into even parts. Each part contributes its own topics, so the topic list covers the whole video, and one last call writes the overall summary.
 
 ## Ollama on Windows, summa in WSL
 

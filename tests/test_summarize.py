@@ -4,7 +4,14 @@ import httpx
 import pytest
 
 from summa.config import Settings
-from summa.summarize import OllamaUnavailable, Summary, SummaryError, render_blocks, summarize
+from summa.summarize import (
+    OllamaUnavailable,
+    Summary,
+    SummaryError,
+    Topic,
+    render_blocks,
+    summarize,
+)
 from summa.youtube import Segment
 
 
@@ -12,9 +19,9 @@ def settings(num_ctx=16384):
     return Settings(db_path=None, ollama_url="http://ollama.test", model="m:1", num_ctx=num_ctx, language="English")
 
 
-def reply(topics=None, summary="sum"):
+def reply(topics=None, summary=("First.", "Second.")):
     topics = topics if topics is not None else [{"title": "T", "explanation": "E", "start": "00:00"}]
-    body = {"message": {"content": json.dumps({"topics": topics, "summary": summary})}}
+    body = {"message": {"content": json.dumps({"topics": topics, "summary": list(summary)})}}
     return httpx.Response(200, json=body)
 
 
@@ -39,7 +46,7 @@ def test_short_transcript_makes_one_call_and_parses():
     assert seen[0]["stream"] is False
     assert seen[0]["options"]["num_ctx"] == 16384
     assert seen[0]["format"]["required"] == ["topics", "summary"]
-    assert result.summary == "sum"
+    assert result.summary == "First.\n\nSecond."
     assert result.topics[0].title == "T"
 
 
@@ -52,7 +59,7 @@ def test_long_transcript_maps_then_reduces():
 
     segs = [Segment(i * 40, "word " * 200) for i in range(20)]
     summarize(segs, "Title", settings(num_ctx=3000 + 1500), client_for(handler))
-    reduce_calls = [c for c in calls if "consecutive parts" in c]
+    reduce_calls = [c for c in calls if "consecutive parts of one video" in c]
     assert len(reduce_calls) == 1
     assert len(calls) - 1 > 1
     assert calls[-1] is reduce_calls[0]
@@ -83,5 +90,20 @@ def test_bad_json_raises_clear_error():
 
 
 def test_summary_json_roundtrip():
-    s = Summary.from_json(reply().json()["message"]["content"])
+    s = Summary([Topic("T", "E", "01:00"), Topic("U", "F", None)], "First.\n\nSecond.")
     assert Summary.from_json(s.to_json()) == s
+
+
+def test_long_transcript_splits_even_when_context_is_large():
+    calls = []
+
+    def handler(request):
+        calls.append(json.loads(request.content)["messages"][-1]["content"])
+        return reply()
+
+    segs = [Segment(i * 40, "word " * 200) for i in range(20)]
+    result = summarize(segs, "Title", settings(num_ctx=32768), client_for(handler))
+    assert len(result.topics) == len(calls) - 1
+    merges = [c for c in calls if "consecutive parts of one video" in c]
+    assert len(calls) >= 3 and merges == [calls[-1]]
+    assert "Part 1 (00:00 to " in calls[-1] and "Part 2 (" in calls[-1]

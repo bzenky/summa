@@ -1,4 +1,5 @@
 import json
+import math
 from dataclasses import asdict, dataclass
 
 import httpx
@@ -9,6 +10,8 @@ from summa.youtube import Segment
 BLOCK_SECONDS = 30
 CHARS_PER_TOKEN = 3.5
 RESERVED_TOKENS = 3000
+CHUNK_TOKENS = 2000
+TOTAL_TOPICS = 12
 
 
 class OllamaUnavailable(Exception):
@@ -47,10 +50,10 @@ class Summary:
             raise SummaryError(f"Model returned an unusable summary: {e}") from e
 
 
-SCHEMA = {
-    "type": "object",
-    "properties": {
-        "topics": {
+def _schema(max_topics: int, paragraphs: tuple[int, int]) -> dict:
+    properties = {}
+    if max_topics:
+        properties["topics"] = {
             "type": "array",
             "items": {
                 "type": "object",
@@ -61,11 +64,20 @@ SCHEMA = {
                 },
                 "required": ["title", "explanation", "start"],
             },
-        },
-        "summary": {"type": "string"},
-    },
-    "required": ["topics", "summary"],
-}
+            "minItems": 1,
+            "maxItems": max_topics,
+        }
+    properties["summary"] = {
+        "type": "array",
+        "items": {"type": "string"},
+        "minItems": paragraphs[0],
+        "maxItems": paragraphs[1],
+    }
+    return {"type": "object", "properties": properties, "required": list(properties)}
+
+
+WHOLE_SCHEMA = _schema(max_topics=TOTAL_TOPICS, paragraphs=(2, 4))
+MERGE_SCHEMA = _schema(max_topics=0, paragraphs=(2, 4))
 
 
 def format_timestamp(seconds: float) -> str:
@@ -89,11 +101,12 @@ def _tokens(text: str) -> float:
 
 
 def _chunks(blocks: list[str], budget: float) -> list[list[str]]:
+    costs = [_tokens(b) + 1 for b in blocks]
+    target = sum(costs) / math.ceil(sum(costs) / budget) if costs else budget
     chunks: list[list[str]] = [[]]
     used = 0.0
-    for block in blocks:
-        cost = _tokens(block) + 1
-        if chunks[-1] and used + cost > budget:
+    for block, cost in zip(blocks, costs):
+        if chunks[-1] and used + cost > target * 1.05:
             chunks.append([])
             used = 0.0
         chunks[-1].append(block)
@@ -101,7 +114,7 @@ def _chunks(blocks: list[str], budget: float) -> list[list[str]]:
     return chunks
 
 
-def _chat(prompt: str, system: str, settings: Settings, client: httpx.Client) -> Summary:
+def _chat(prompt: str, schema: dict, settings: Settings, client: httpx.Client) -> Summary:
     options = {"num_ctx": settings.num_ctx, "temperature": 0.2}
     if settings.num_gpu is not None:
         options["num_gpu"] = settings.num_gpu
@@ -109,10 +122,10 @@ def _chat(prompt: str, system: str, settings: Settings, client: httpx.Client) ->
         "model": settings.model,
         "stream": False,
         "keep_alive": "10m",
-        "format": SCHEMA,
+        "format": schema,
         "options": options,
         "messages": [
-            {"role": "system", "content": system},
+            {"role": "system", "content": _system(settings)},
             {"role": "user", "content": prompt},
         ],
     }
@@ -128,57 +141,84 @@ def _chat(prompt: str, system: str, settings: Settings, client: httpx.Client) ->
     if resp.status_code >= 400:
         raise SummaryError(f"Ollama returned HTTP {resp.status_code}: {resp.text[:200]}")
     try:
-        content = resp.json()["message"]["content"]
+        data = json.loads(resp.json()["message"]["content"])
+        paragraphs = [str(p).strip() for p in data["summary"] if str(p).strip()]
+        topics = data.get("topics", [])
     except (ValueError, KeyError, TypeError) as e:
         raise SummaryError(f"Unexpected Ollama response: {resp.text[:200]}") from e
-    return Summary.from_json(content)
+    return Summary.from_json(json.dumps({"topics": topics, "summary": "\n\n".join(paragraphs)}))
 
 
 def _system(settings: Settings) -> str:
     return (
         "You summarize YouTube video transcripts. Reply only with JSON matching the schema. "
-        "Each topic has a short title, a one-line explanation, and the start timestamp "
-        "copied from the transcript in mm:ss or h:mm:ss form. "
+        "Each topic has a short title, a one-line explanation, and a start timestamp "
+        "copied exactly from one of the bracketed timestamps you were given. Never invent "
+        "or round a timestamp. The summary is a list of paragraphs. "
         f"Write everything in {settings.language}."
     )
 
 
-def _map(title: str | None, blocks: list[str], settings: Settings, client: httpx.Client) -> Summary:
-    prompt = (
+def _span(blocks: list[str]) -> str:
+    return f"{blocks[0][1:blocks[0].index(']')]} to {blocks[-1][1:blocks[-1].index(']')]}"
+
+
+def _transcript(title: str | None, blocks: list[str]) -> str:
+    return (
         f"Video title: {title or 'unknown'}\n\n"
         "Transcript (timestamp in brackets):\n" + "\n".join(blocks) + "\n\n"
-        "List the key topics in order with timestamps, then write a short summary "
-        "of a few paragraphs."
     )
-    return _chat(prompt, _system(settings), settings, client)
 
 
-def _reduce(title: str | None, parts: list[Summary], settings: Settings, client: httpx.Client) -> Summary:
+def _whole(title: str | None, blocks: list[str], settings: Settings, client: httpx.Client) -> Summary:
+    prompt = _transcript(title, blocks) + (
+        f"List the key topics in order, covering the whole transcript from {_span(blocks)} "
+        "evenly, not just its beginning. Then write a summary of 2 to 4 short paragraphs."
+    )
+    return _chat(prompt, WHOLE_SCHEMA, settings, client)
+
+
+def _part(
+    title: str | None, blocks: list[str], max_topics: int, settings: Settings, client: httpx.Client
+) -> Summary:
+    prompt = _transcript(title, blocks) + (
+        f"This is one part of a longer video, from {_span(blocks)}. List its 1 to {max_topics} main "
+        "topics in order, spread across the whole part. Then write one short paragraph."
+    )
+    return _chat(prompt, _schema(max_topics, paragraphs=(1, 1)), settings, client)
+
+
+def _merge(
+    title: str | None, chunks: list[list[str]], parts: list[Summary], settings: Settings,
+    client: httpx.Client,
+) -> Summary:
     sections = "\n\n".join(
-        f"Part {i}:\n"
-        + "\n".join(f"- [{t.start}] {t.title}: {t.explanation}" for t in p.topics)
-        + f"\nSummary: {p.summary}"
-        for i, p in enumerate(parts, 1)
+        f"Part {i} ({_span(chunk)}):\n"
+        + "\n".join(f"- {t.title}: {t.explanation}" for t in p.topics)
+        + f"\n{p.summary}"
+        for i, (chunk, p) in enumerate(zip(chunks, parts), 1)
     )
     prompt = (
         f"Video title: {title or 'unknown'}\n\n"
-        "These are summaries of consecutive parts of one video.\n\n"
+        "These are notes on consecutive parts of one video.\n\n"
         f"{sections}\n\n"
-        "Merge them into 5 to 12 key topics in order, keeping the original timestamps, "
-        "and one summary of at most 4 paragraphs."
+        "Write a summary of the whole video in 2 to 4 short paragraphs, "
+        "covering the beginning, middle and end."
     )
-    return _chat(prompt, _system(settings), settings, client)
+    merged = _chat(prompt, MERGE_SCHEMA, settings, client)
+    return Summary([t for p in parts for t in p.topics], merged.summary)
 
 
 def summarize(
     segments: list[Segment], title: str | None, settings: Settings, client: httpx.Client
 ) -> Summary:
-    blocks = render_blocks(segments)
-    budget = settings.num_ctx - RESERVED_TOKENS
-    if _tokens("\n".join(blocks)) <= budget:
-        return _map(title, blocks, settings, client)
-    parts = [_map(title, chunk, settings, client) for chunk in _chunks(blocks, budget)]
-    return _reduce(title, parts, settings, client)
+    budget = min(settings.num_ctx - RESERVED_TOKENS, CHUNK_TOKENS)
+    chunks = _chunks(render_blocks(segments), budget)
+    if len(chunks) == 1:
+        return _whole(title, chunks[0], settings, client)
+    per_part = min(4, max(2, math.ceil(TOTAL_TOPICS / len(chunks))))
+    parts = [_part(title, chunk, per_part, settings, client) for chunk in chunks]
+    return _merge(title, chunks, parts, settings, client)
 
 
 def new_client() -> httpx.Client:
