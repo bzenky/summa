@@ -12,6 +12,7 @@ from summa.youtube import Segment
 BLOCK_SECONDS = 30
 CHARS_PER_TOKEN = 3.5
 RESERVED_TOKENS = 3000
+MAX_OUTPUT_TOKENS = 2000
 CHUNK_TOKENS = 2000
 TOTAL_TOPICS = 12
 AUTO_LANGUAGE = "auto"
@@ -133,7 +134,7 @@ def _chunks(blocks: list[str], budget: float) -> list[list[str]]:
 
 
 def _chat(prompt: str, schema: dict, settings: Settings, client: httpx.Client) -> Summary:
-    options = {"num_ctx": settings.num_ctx, "temperature": 0.2}
+    options = {"num_ctx": settings.num_ctx, "temperature": 0.2, "num_predict": MAX_OUTPUT_TOKENS}
     if settings.num_gpu is not None:
         options["num_gpu"] = settings.num_gpu
     body = {
@@ -149,7 +150,16 @@ def _chat(prompt: str, schema: dict, settings: Settings, client: httpx.Client) -
     }
     url = settings.ollama_url
     try:
-        resp = client.post(f"{url}/api/chat", json=body)
+        resp = client.post(
+            f"{url}/api/chat",
+            json=body,
+            timeout=httpx.Timeout(settings.ollama_timeout_s, connect=10),
+        )
+    except httpx.ReadTimeout as e:
+        raise SummaryError(
+            f"Ollama did not answer within {settings.ollama_timeout_s} s. "
+            "Raise SUMMA_OLLAMA_TIMEOUT if your model needs longer."
+        ) from e
     except httpx.TransportError as e:
         raise OllamaUnavailable(f"Ollama not reachable at {url}") from e
     if resp.status_code == 404:
@@ -159,7 +169,13 @@ def _chat(prompt: str, schema: dict, settings: Settings, client: httpx.Client) -
     if resp.status_code >= 400:
         raise SummaryError(f"Ollama returned HTTP {resp.status_code}: {resp.text[:200]}")
     try:
-        data = json.loads(resp.json()["message"]["content"])
+        reply = resp.json()
+        if reply.get("done_reason") == "length":
+            raise SummaryError(
+                f"The model's answer passed {MAX_OUTPUT_TOKENS} tokens without finishing, "
+                "so it was stopped."
+            )
+        data = json.loads(reply["message"]["content"])
         paragraphs = [str(p).strip() for p in data["summary"] if str(p).strip()]
         topics = data.get("topics", [])
     except (ValueError, KeyError, TypeError) as e:

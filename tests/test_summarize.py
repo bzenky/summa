@@ -6,6 +6,7 @@ import pytest
 
 from summa.config import Settings
 from summa.summarize import (
+    MAX_OUTPUT_TOKENS,
     OllamaUnavailable,
     Summary,
     SummaryError,
@@ -46,6 +47,7 @@ def test_short_transcript_makes_one_call_and_parses():
     assert len(seen) == 1
     assert seen[0]["stream"] is False
     assert seen[0]["options"]["num_ctx"] == 16384
+    assert seen[0]["options"]["num_predict"] == MAX_OUTPUT_TOKENS
     assert seen[0]["format"]["required"] == ["topics", "summary"]
     assert result.summary == "First.\n\nSecond."
     assert result.topics[0].title == "T"
@@ -71,6 +73,32 @@ def test_connection_error_raises_unavailable():
         raise httpx.ConnectError("refused")
 
     with pytest.raises(OllamaUnavailable, match="Ollama not reachable at http://ollama.test"):
+        summarize([Segment(0, "x")], None, settings(), client_for(handler))
+
+
+def test_slow_answer_fails_with_the_timeout():
+    def handler(request):
+        assert request.extensions["timeout"]["read"] == 600
+        raise httpx.ReadTimeout("timed out")
+
+    with pytest.raises(SummaryError, match="did not answer within 600 s"):
+        summarize([Segment(0, "x")], None, settings(), client_for(handler))
+
+
+def test_connect_timeout_still_means_unreachable():
+    def handler(request):
+        raise httpx.ConnectTimeout("timed out")
+
+    with pytest.raises(OllamaUnavailable, match="not reachable"):
+        summarize([Segment(0, "x")], None, settings(), client_for(handler))
+
+
+def test_answer_cut_off_at_the_output_limit_fails_clearly():
+    def handler(request):
+        cut = {"message": {"content": '{"topics": [{"title": "T"'}, "done_reason": "length"}
+        return httpx.Response(200, json=cut)
+
+    with pytest.raises(SummaryError, match=f"passed {MAX_OUTPUT_TOKENS} tokens"):
         summarize([Segment(0, "x")], None, settings(), client_for(handler))
 
 
