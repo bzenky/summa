@@ -11,52 +11,52 @@ Summarize YouTube videos locally and for free. Paste a link, get timestamped key
 - A header badge shows the model and whether Ollama is running and has it pulled.
 - Re-summarize a video after changing the model, prompts or language.
 - Cancel a video while it waits or runs. A cancelled re-summarize keeps the previous summary.
-- Choose **Transcribe the audio** when adding a video, or click **Transcribe audio** on one without captions, to transcribe it on your CPU with [faster-whisper](https://github.com/SYSTRAN/faster-whisper). The first run downloads the speech model. Pick a different size with `SUMMA_WHISPER_MODEL` (default `small`).
-
-## Requirements
-
-- Linux, macOS or Windows. The background service needs Linux or WSL 2 with systemd; elsewhere, run summa by hand.
-- Python 3.12+ and Node.js 22.23.4+
-- [Ollama](https://ollama.com) with a model pulled. A GPU is optional.
+- No captions? Transcribe the audio on your CPU with [faster-whisper](https://github.com/SYSTRAN/faster-whisper). The first run downloads the speech model.
 
 ## Setup
 
+You need Python 3.12+, Node.js 22.23.4+ and [Ollama](https://ollama.com). A GPU is optional.
+
 ```
 git clone https://github.com/bzenky/summa.git && cd summa
-python3 -m venv .venv && .venv/bin/pip install -e '.[dev]'
-ollama pull MODEL                # e.g. qwen2.5:7b
+python3 -m venv .venv && .venv/bin/pip install -e .
+ollama pull qwen2.5:7b
+```
+
+On Debian or Ubuntu, run `sudo apt install python3-venv` first if `python3 -m venv` fails.
+
+Then start summa and open http://127.0.0.1:8000.
+
+**Linux or WSL 2 with systemd.** Run it as a background service:
+
+```
 ./scripts/install-service.sh
 ```
 
-The script builds the web UI, starts a systemd user service, and links `summa` into `~/.local/bin`. Open http://127.0.0.1:8000.
+The script builds the web UI, starts a systemd user service, and links `summa` into `~/.local/bin`.
 
-### Without systemd (macOS, Windows)
-
-macOS:
+**macOS, or Linux without systemd.** Run it in a terminal:
 
 ```
-git clone https://github.com/bzenky/summa.git && cd summa
-python3 -m venv .venv && .venv/bin/pip install -e '.[dev]'
 npm --prefix web ci && npm --prefix web run build
-ollama pull MODEL
-SUMMA_MODEL=MODEL .venv/bin/summa serve
+.venv/bin/summa serve
 ```
 
-Windows (PowerShell):
+**Windows (PowerShell).** Run all the steps with Windows paths:
 
 ```
 git clone https://github.com/bzenky/summa.git; cd summa
-py -m venv .venv; .venv\Scripts\pip install -e ".[dev]"
+py -m venv .venv; .venv\Scripts\pip install -e .
+ollama pull qwen2.5:7b
 npm --prefix web ci; npm --prefix web run build
-ollama pull MODEL
-$env:SUMMA_MODEL = "MODEL"; .venv\Scripts\summa serve
+.venv\Scripts\summa serve
 ```
 
-Open http://127.0.0.1:8000. summa runs while the terminal stays open; stop it with Ctrl+C. Set the other [configuration](#configuration) variables the same way as `SUMMA_MODEL`. Run `npm --prefix web run build` again after you pull new code. The `summa` CLI is at `.venv/bin/summa` (`.venv\Scripts\summa` on Windows).
+Without the service, summa runs while the terminal stays open; stop it with Ctrl+C. Run `npm --prefix web run build` again after you pull new code.
 
 ## Choose a model
 
-Any model from the [Ollama library](https://ollama.com/library) works. Larger models give better topics; smaller ones are faster. Pick one that fits your GPU memory (or GPU + RAM) and is good in your summary language.
+summa uses `qwen2.5:7b` by default. Any model from the [Ollama library](https://ollama.com/library) works. Larger models give better topics; smaller ones are faster. Pick one that fits your GPU memory (or GPU + RAM) and is good in your summary language, and `ollama pull` it.
 
 With the systemd service, set it with `systemctl --user edit summa`:
 
@@ -65,7 +65,7 @@ With the systemd service, set it with `systemctl --user edit summa`:
 Environment=SUMMA_MODEL=MODEL
 ```
 
-Then `systemctl --user restart summa`. Without systemd, set `SUMMA_MODEL` before `summa serve`. Re-summarize a video to compare models.
+Then `systemctl --user restart summa`. Without systemd, set it in the shell before `summa serve`, for example `SUMMA_MODEL=MODEL .venv/bin/summa serve`. Re-summarize a video to compare models.
 
 ### What we use
 
@@ -97,7 +97,7 @@ summa list          # list saved videos
 summa show ID       # print a summary
 ```
 
-`run` and `add` take `--lang LANGUAGE` (or `--lang auto` for the video's language).
+`run` and `add` take `--lang LANGUAGE` (or `--lang auto` for the video's language). Without the service, `summa` is not on your PATH, so use `.venv/bin/summa` (`.venv\Scripts\summa` on Windows).
 
 ## Configuration
 
@@ -120,7 +120,7 @@ summa fetches metadata with `yt-dlp` and captions with `youtube-transcript-api`,
 
 ## Limitations
 
-- Captions only: no captions means no summary, and on-screen content is missed.
+- summa reads only what is said, so it misses on-screen content.
 - YouTube often blocks cloud IPs, so run it on a home connection.
 - YouTube only.
 
@@ -138,9 +138,10 @@ If Ollama fails with `the provided PTX was compiled with an unsupported toolchai
 ## Development
 
 ```
+.venv/bin/pip install -e '.[dev]'
 npm --prefix web run dev     # Astro + Svelte UI on :4321, proxies /api to :8000
 npm --prefix web run check   # type check
-pytest -q                    # tests never call Ollama or YouTube
+.venv/bin/pytest -q          # tests never call Ollama or YouTube
 ```
 
 ## License
