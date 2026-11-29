@@ -17,6 +17,7 @@
   let busy = $state(false);
   let player = $state<Player>();
   let target = $state('');
+  let targetSource = $state<Source | null>(null);
   let playhead = $state<number | null>(null);
   let copied = $state<'rich' | 'markdown' | 'failed' | null>(null);
   let copiedTimer: ReturnType<typeof setTimeout> | undefined;
@@ -42,6 +43,7 @@
       (j) => {
         job = j;
         target ||= shownLanguage(j) ?? '';
+        targetSource ??= j.summary?.source ?? j.source;
         view = 'ready';
       },
       (error) => {
@@ -134,11 +136,28 @@
             extra={[language]}
             disabled={busy || active}
           />
-          <button type="button" onclick={() => requeue({ language: target })} disabled={busy || active || !target}>
+          <select
+            aria-label="Transcript source"
+            bind:value={targetSource}
+            disabled={busy || active}
+          >
+            <option value="captions">From captions</option>
+            <option value="audio">Transcribe audio</option>
+          </select>
+          <button
+            type="button"
+            onclick={() => requeue({ language: target, source: targetSource ?? undefined })}
+            disabled={busy || active || !target}
+          >
             Re-summarize
           </button>
           <button type="button" class="danger quiet" onclick={remove} disabled={busy}>Delete</button>
         </div>
+        {#if targetSource === 'audio' && job.summary?.source !== 'audio' && !active}
+          <p class="muted note">
+            Transcribes on this computer. Slower than captions, about 20 minutes per hour of video.
+          </p>
+        {/if}
         {#if actionError}<p class="error" role="alert">{actionError}</p>{/if}
       </div>
     </div>
@@ -327,6 +346,11 @@
 
   .actions :global(select) {
     padding: 0.4rem 0.6rem;
+  }
+
+  .note {
+    margin: 0.5rem 0 0;
+    font-size: 0.9rem;
   }
 
   .quiet {
