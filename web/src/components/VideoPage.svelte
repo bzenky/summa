@@ -27,8 +27,13 @@
   let topicItems = $state<HTMLLIElement[]>([]);
   // When the reader scrolls the topics by hand, stop following the video for a while.
   const FOLLOW_PAUSE_MS = 4000;
-  let pausedAt = 0;
-  const pauseFollow = () => (pausedAt = Date.now());
+  let followPaused = $state(false);
+  let resumeTimer: ReturnType<typeof setTimeout> | undefined;
+  function pauseFollow() {
+    followPaused = true;
+    clearTimeout(resumeTimer);
+    resumeTimer = setTimeout(() => (followPaused = false), FOLLOW_PAUSE_MS);
+  }
 
   const active = $derived(job ? isActiveStatus(job.status) : false);
   const language = $derived(job ? shownLanguage(job) : null);
@@ -38,18 +43,18 @@
     playhead === null ? -1 : starts.findLastIndex((s) => s !== null && s <= playhead!),
   );
 
-  // Keep the playing topic in view, but only where the topics scroll on their own
-  // (wide screens). On phones the whole page scrolls and the reader owns it.
+  // Scroll the playing topic to the top of the list each time it changes, and again
+  // when a pause ends. Only where the topics scroll on their own (wide screens); on
+  // phones the whole page scrolls and the reader owns it.
   $effect(() => {
     const box = topicsScroller;
     const item = topicItems[playing];
-    if (!box || !item || Date.now() - pausedAt < FOLLOW_PAUSE_MS) return;
+    if (!box || !item || followPaused) return;
     if (box.scrollHeight <= box.clientHeight) return;
-    const view = box.getBoundingClientRect();
-    const rect = item.getBoundingClientRect();
-    if (rect.top >= view.top && rect.bottom <= view.bottom) return;
+    const top = box.scrollTop + item.getBoundingClientRect().top - box.getBoundingClientRect().top - 8;
+    if (Math.abs(top - box.scrollTop) < 2) return;
     const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
-    box.scrollTo({ top: box.scrollTop + rect.top - view.top - 8, behavior: reduce ? 'auto' : 'smooth' });
+    box.scrollTo({ top, behavior: reduce ? 'auto' : 'smooth' });
   });
 
   onMount(() => {
