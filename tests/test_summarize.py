@@ -7,10 +7,12 @@ import pytest
 from summa.config import Settings
 from summa.summarize import (
     MAX_OUTPUT_TOKENS,
+    OllamaState,
     OllamaUnavailable,
     Summary,
     SummaryError,
     Topic,
+    ollama_state,
     render_blocks,
     summarize,
 )
@@ -190,3 +192,30 @@ def test_summary_records_its_source_and_old_summaries_read_as_captions():
     assert Summary.from_json(s.to_json()) == s
     old = '{"topics": [], "summary": "s", "language": "English"}'
     assert Summary.from_json(old).source is Source.CAPTIONS
+
+
+def tags(*names):
+    return client_for(lambda r: httpx.Response(200, json={"models": [{"name": n} for n in names]}))
+
+
+@pytest.mark.parametrize(
+    ("model", "pulled", "expected"),
+    [
+        ("m:1", ["other:2", "m:1"], OllamaState.READY),
+        ("m", ["m:latest"], OllamaState.READY),
+        ("m:1", ["m:2"], OllamaState.MISSING),
+        ("m:1", [], OllamaState.MISSING),
+    ],
+)
+def test_ollama_state_checks_the_model_is_pulled(model, pulled, expected):
+    s = dataclasses.replace(settings(), model=model)
+    assert ollama_state(s, tags(*pulled)) == expected
+
+
+def test_ollama_state_is_offline_when_unreachable_or_broken():
+    def refuse(request):
+        raise httpx.ConnectError("refused")
+
+    assert ollama_state(settings(), client_for(refuse)) == OllamaState.OFFLINE
+    assert ollama_state(settings(), client_for(lambda r: httpx.Response(500))) == OllamaState.OFFLINE
+    assert ollama_state(settings(), client_for(lambda r: httpx.Response(200, text="<html>"))) == OllamaState.OFFLINE

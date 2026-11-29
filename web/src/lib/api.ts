@@ -68,6 +68,10 @@ const json = (body: unknown): RequestInit => ({
 
 export const getConfig = () => request<{ default_language: string }>('/config');
 
+export type OllamaState = 'ready' | 'missing' | 'offline';
+
+export const getStatus = () => request<{ model: string; ollama: OllamaState }>('/status');
+
 export const addJob = (url: string, language: string, source: Source) =>
   request<Job>('/jobs', json({ url, language, source }));
 

@@ -1,3 +1,4 @@
+import httpx
 import pytest
 from fastapi.testclient import TestClient
 
@@ -183,3 +184,10 @@ def test_cancel_endpoint(client, tmp_path):
     assert (cancelled.status_code, cancelled.json()["error"]) == (200, "Cancelled")
     assert client.post(f"/api/jobs/{job['id']}/cancel").status_code == 409
     assert client.post("/api/jobs/99/cancel").status_code == 404
+
+
+def test_status_reports_the_model_and_whether_ollama_has_it(client, monkeypatch):
+    pulled = {"models": [{"name": "m:1"}]}
+    mock = httpx.MockTransport(lambda r: httpx.Response(200, json=pulled))
+    monkeypatch.setattr(app_module, "new_client", lambda: httpx.Client(transport=mock))
+    assert client.get("/api/status").json() == {"model": "m:1", "ollama": "ready"}

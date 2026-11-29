@@ -10,6 +10,7 @@ from pydantic import BaseModel, StringConstraints
 
 from summa.config import Settings
 from summa.store import Job, Source, Store
+from summa.summarize import new_client, ollama_state
 from summa.worker import Worker
 
 DIST = Path(__file__).resolve().parent.parent / "web" / "dist"
@@ -72,6 +73,11 @@ def create_app(settings: Settings | None = None, start_worker: bool = True) -> F
     @app.get("/api/config")
     def get_config():
         return {"default_language": settings.language}
+
+    @app.get("/api/status")
+    def get_status():
+        with new_client() as client:
+            return {"model": settings.model, "ollama": ollama_state(settings, client)}
 
     @app.get("/api/jobs")
     def list_jobs():

@@ -3,6 +3,7 @@ import json
 import math
 from collections.abc import Callable
 from dataclasses import asdict, dataclass
+from enum import StrEnum
 
 import httpx
 
@@ -272,3 +273,20 @@ def summarize(
 
 def new_client() -> httpx.Client:
     return httpx.Client(timeout=httpx.Timeout(None, connect=10))
+
+
+class OllamaState(StrEnum):
+    READY = "ready"
+    MISSING = "missing"
+    OFFLINE = "offline"
+
+
+def ollama_state(settings: Settings, client: httpx.Client) -> OllamaState:
+    try:
+        resp = client.get(f"{settings.ollama_url}/api/tags", timeout=2)
+        resp.raise_for_status()
+        names = {m["name"] for m in resp.json()["models"]}
+    except (httpx.HTTPError, ValueError, KeyError, TypeError):
+        return OllamaState.OFFLINE
+    pulled = settings.model in names or f"{settings.model}:latest" in names
+    return OllamaState.READY if pulled else OllamaState.MISSING

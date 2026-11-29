@@ -6,8 +6,9 @@
   --text: #1d1c1a;
   --muted: #6b6760;
   --border: #dedad2;
-  --accent: #3b5bdb;
+  --accent: #b8432f;
   --accent-text: #ffffff;
+  --accent-bg: #f7e4df;
   --ok: #2b7a3d;
   --ok-bg: #e2f2e5;
   --warn: #8a5a00;
@@ -18,6 +19,8 @@
   --busy-bg: #e3e8fc;
   --radius: 10px;
   --font: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  --font-serif: ui-serif, 'Iowan Old Style', 'Palatino Linotype', Georgia, serif;
+  --font-mono: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -28,8 +31,9 @@
     --text: #ebe9e4;
     --muted: #9b968c;
     --border: #36352f;
-    --accent: #8fa5ff;
-    --accent-text: #11131f;
+    --accent: #ef8a70;
+    --accent-text: #1d0f0b;
+    --accent-bg: #3a201a;
     --ok: #7ed08f;
     --ok-bg: #1c3223;
     --warn: #e8bd68;
@@ -73,15 +77,19 @@ a {
 
 .site-header {
   display: flex;
-  align-items: baseline;
-  gap: 0.75rem;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem 0.75rem;
   margin-bottom: 1.5rem;
 }
 
-.site-header a {
+.wordmark {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
   color: var(--text);
-  font-size: 1.4rem;
-  font-weight: 700;
+  font: 600 1.5rem/1 var(--font-serif);
+  letter-spacing: -0.01em;
   text-decoration: none;
 }
 

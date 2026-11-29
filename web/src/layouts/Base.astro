@@ -1,5 +1,6 @@
 ---
 import '../styles/global.css';
+import OllamaBadge from '../components/OllamaBadge.svelte';
 
 interface Props {
   title?: string;
@@ -14,13 +15,17 @@ const { title = 'summa', wide = false } = Astro.props;
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <title>{title}</title>
   </head>
   <body>
     <div class:list={['page', { wide }]}>
       <header class="site-header">
-        <a href="/">summa</a>
+        <a href="/" class="wordmark">
+          <img src="/favicon.svg" alt="" width="26" height="26" />summa
+        </a>
         <span>Local YouTube summaries</span>
+        <OllamaBadge client:load />
       </header>
       <slot />
     </div>

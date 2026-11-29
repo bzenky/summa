@@ -359,12 +359,23 @@
   }
 
   .topics {
+    position: relative;
     list-style: none;
     padding: 0;
     margin: 0;
     display: flex;
     flex-direction: column;
     gap: 0.25rem;
+  }
+
+  .topics::before {
+    content: '';
+    position: absolute;
+    top: 0.75rem;
+    bottom: 0.75rem;
+    left: calc(4.25rem / 2 - 1px);
+    width: 2px;
+    background: var(--accent-bg);
   }
 
   .topics li {
@@ -378,7 +389,7 @@
   }
 
   .topics li.playing {
-    background: var(--busy-bg);
+    background: var(--accent-bg);
   }
 
   .topics li > div {
@@ -400,11 +411,12 @@
   }
 
   .stamp {
+    position: relative;
     flex: none;
+    background: var(--surface);
     min-width: 4.25rem;
     padding: 0.15rem 0.55rem;
-    font-size: 0.85rem;
-    line-height: 1.2;
+    font: 0.8rem/1.2 var(--font-mono);
     font-variant-numeric: tabular-nums;
     text-align: center;
     color: var(--accent);
