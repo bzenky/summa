@@ -22,6 +22,13 @@
   let copied = $state<'rich' | 'markdown' | 'failed' | null>(null);
   let copiedTimer: ReturnType<typeof setTimeout> | undefined;
   let poller: Poller | undefined;
+  let editing = $state(false);
+  let topicsScroller = $state<HTMLDivElement>();
+  let topicItems = $state<HTMLLIElement[]>([]);
+  // When the reader scrolls the topics by hand, stop following the video for a while.
+  const FOLLOW_PAUSE_MS = 4000;
+  let pausedAt = 0;
+  const pauseFollow = () => (pausedAt = Date.now());
 
   const active = $derived(job ? isActiveStatus(job.status) : false);
   const language = $derived(job ? shownLanguage(job) : null);
@@ -30,6 +37,20 @@
   const playing = $derived(
     playhead === null ? -1 : starts.findLastIndex((s) => s !== null && s <= playhead!),
   );
+
+  // Keep the playing topic in view, but only where the topics scroll on their own
+  // (wide screens). On phones the whole page scrolls and the reader owns it.
+  $effect(() => {
+    const box = topicsScroller;
+    const item = topicItems[playing];
+    if (!box || !item || Date.now() - pausedAt < FOLLOW_PAUSE_MS) return;
+    if (box.scrollHeight <= box.clientHeight) return;
+    const view = box.getBoundingClientRect();
+    const rect = item.getBoundingClientRect();
+    if (rect.top >= view.top && rect.bottom <= view.bottom) return;
+    const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+    box.scrollTo({ top: box.scrollTop + rect.top - view.top - 8, behavior: reduce ? 'auto' : 'smooth' });
+  });
 
   onMount(() => {
     const id = Number(new URLSearchParams(location.search).get('id'));
@@ -107,8 +128,10 @@
   <p class="error" role="alert">{message}</p>
   <p><a href="/">Back to history</a></p>
 {:else if job}
-  <p class="back"><a href="/"><span class="arrow" aria-hidden="true">&larr;</span> History</a></p>
-  <h1>{jobTitle(job)}</h1>
+  <header class="title">
+    <p class="back"><a href="/"><span class="arrow" aria-hidden="true">&larr;</span> History</a></p>
+    <h1>{jobTitle(job)}</h1>
+  </header>
 
   <div class="layout">
     <div class="watch">
@@ -125,71 +148,97 @@
           {#if job.summary?.source === 'audio'}<span>Transcribed from audio</span>{/if}
           <span>Updated {formatDate(job.updated_at)}</span>
           <a href="https://youtu.be/{job.video_id}">Watch on YouTube</a>
-        </p>
-
-        <div class="actions">
-          <label for="target-language" class="muted">Summary in</label>
-          <LanguageSelect
-            id="target-language"
-            label="Summary language"
-            bind:value={target}
-            extra={[language]}
-            disabled={busy || active}
-          />
-          <select
-            aria-label="Transcript source"
-            bind:value={targetSource}
-            disabled={busy || active}
-          >
-            <option value="captions">From captions</option>
-            <option value="audio">Transcribe audio</option>
-          </select>
           <button
             type="button"
-            onclick={() => requeue({ language: target, source: targetSource ?? undefined })}
-            disabled={busy || active || !target}
+            class="toggle"
+            aria-expanded={editing}
+            aria-controls="resummarize"
+            onclick={() => (editing = !editing)}
           >
-            Re-summarize
+            Re-summarize&hellip;
           </button>
-          <button type="button" class="danger quiet" onclick={remove} disabled={busy}>Delete</button>
-        </div>
-        {#if targetSource === 'audio' && job.summary?.source !== 'audio' && !active}
-          <p class="muted note">
-            Transcribes on this computer. Slower than captions, about 20 minutes per hour of video.
-          </p>
+        </p>
+
+        {#if editing}
+          <div id="resummarize" class="actions">
+            <label for="target-language" class="muted">Summary in</label>
+            <LanguageSelect
+              id="target-language"
+              label="Summary language"
+              bind:value={target}
+              extra={[language]}
+              disabled={busy || active}
+            />
+            <select
+              aria-label="Transcript source"
+              bind:value={targetSource}
+              disabled={busy || active}
+            >
+              <option value="captions">From captions</option>
+              <option value="audio">Transcribe audio</option>
+            </select>
+            <button
+              type="button"
+              onclick={() => requeue({ language: target, source: targetSource ?? undefined })}
+              disabled={busy || active || !target}
+            >
+              Re-summarize
+            </button>
+            <button type="button" class="danger quiet" onclick={remove} disabled={busy}>Delete</button>
+          </div>
+          {#if targetSource === 'audio' && job.summary?.source !== 'audio' && !active}
+            <p class="muted note">
+              Transcribes on this computer. Slower than captions, about 20 minutes per hour of video.
+            </p>
+          {/if}
         {/if}
         {#if actionError}<p class="error" role="alert">{actionError}</p>{/if}
       </div>
     </div>
 
-    <div class="read">
-      {#if active}
-        <div class="banner">
-          <Progress {job} onchange={() => poller?.refresh()} />
-          {#if job.summary}<p class="muted">Re-summarizing. Showing the previous summary.</p>{/if}
+    {#if job.summary}
+      <section class="panel topics-panel" aria-labelledby="topics-title">
+        <h2 id="topics-title">Topics</h2>
+        <div
+          class="scroll"
+          bind:this={topicsScroller}
+          onwheel={pauseFollow}
+          ontouchmove={pauseFollow}
+          onpointerdown={pauseFollow}
+          onkeydown={pauseFollow}
+        >
+          <ol class="topics">
+            {#each job.summary.topics as topic, i}
+              {@const seconds = starts[i]}
+              <li
+                bind:this={topicItems[i]}
+                class:playing={i === playing}
+                aria-current={i === playing ? 'true' : undefined}
+              >
+                {#if seconds !== null}
+                  <button
+                    type="button"
+                    class="stamp"
+                    aria-label="Play from {topic.start}"
+                    onclick={() => player?.seek(seconds)}
+                  >
+                    {topic.start}
+                  </button>
+                {:else}
+                  <span class="stamp muted">--:--</span>
+                {/if}
+                <div>
+                  <strong>{topic.title}</strong>
+                  <p>{topic.explanation}</p>
+                </div>
+              </li>
+            {/each}
+          </ol>
         </div>
-      {/if}
+      </section>
+    {/if}
 
-      {#if job.status === 'no_captions' && job.source === 'audio'}
-        <p class="notice">No speech was found in the audio, so there is nothing to summarize.</p>
-      {:else if job.status === 'no_captions'}
-        <div class="notice">
-          <p>This video has no captions on YouTube.</p>
-          <p class="muted">
-            summa can download the audio and transcribe it on this computer. This takes a few
-            minutes per hour of video, and the transcript is less accurate than real captions.
-          </p>
-          <button type="button" onclick={() => requeue({ source: 'audio' })} disabled={busy}>
-            Transcribe audio
-          </button>
-        </div>
-      {:else if job.status === 'failed'}
-        <div class="notice failed" role="alert">
-          <p class="error">{job.error}</p>
-          <button type="button" onclick={() => requeue()} disabled={busy}>Retry</button>
-        </div>
-      {/if}
-
+    <section class="panel read" aria-label="Summary">
       {#if job.summary}
         <div class="summary-head">
           <h2>Summary</h2>
@@ -205,37 +254,44 @@
             {copied === 'failed' ? 'Could not copy' : copied ? 'Copied to the clipboard' : ''}
           </span>
         </div>
-        {#if copied === 'failed'}<p class="error">Could not copy. The browser blocked clipboard access.</p>{/if}
-        {#each job.summary.summary.split(/\n{2,}/) as paragraph}
-          <p class="paragraph">{paragraph}</p>
-        {/each}
-
-        <h2>Topics</h2>
-        <ol class="topics">
-          {#each job.summary.topics as topic, i}
-            {@const seconds = starts[i]}
-            <li class:playing={i === playing} aria-current={i === playing ? 'true' : undefined}>
-              {#if seconds !== null}
-                <button
-                  type="button"
-                  class="stamp"
-                  aria-label="Play from {topic.start}"
-                  onclick={() => player?.seek(seconds)}
-                >
-                  {topic.start}
-                </button>
-              {:else}
-                <span class="stamp muted">--:--</span>
-              {/if}
-              <div>
-                <strong>{topic.title}</strong>
-                <p>{topic.explanation}</p>
-              </div>
-            </li>
-          {/each}
-        </ol>
       {/if}
-    </div>
+
+      <div class="scroll">
+        {#if active}
+          <div class="banner">
+            <Progress {job} onchange={() => poller?.refresh()} />
+            {#if job.summary}<p class="muted">Re-summarizing. Showing the previous summary.</p>{/if}
+          </div>
+        {/if}
+
+        {#if job.status === 'no_captions' && job.source === 'audio'}
+          <p class="notice">No speech was found in the audio, so there is nothing to summarize.</p>
+        {:else if job.status === 'no_captions'}
+          <div class="notice">
+            <p>This video has no captions on YouTube.</p>
+            <p class="muted">
+              summa can download the audio and transcribe it on this computer. This takes a few
+              minutes per hour of video, and the transcript is less accurate than real captions.
+            </p>
+            <button type="button" onclick={() => requeue({ source: 'audio' })} disabled={busy}>
+              Transcribe audio
+            </button>
+          </div>
+        {:else if job.status === 'failed'}
+          <div class="notice failed" role="alert">
+            <p class="error">{job.error}</p>
+            <button type="button" onclick={() => requeue()} disabled={busy}>Retry</button>
+          </div>
+        {/if}
+
+        {#if job.summary}
+          {#if copied === 'failed'}<p class="error">Could not copy. The browser blocked clipboard access.</p>{/if}
+          {#each job.summary.summary.split(/\n{2,}/) as paragraph}
+            <p class="paragraph">{paragraph}</p>
+          {/each}
+        {/if}
+      </div>
+    </section>
   </div>
 {/if}
 
@@ -312,8 +368,17 @@
     margin: 0.5rem 0 1rem;
   }
 
-  h2:first-child {
-    margin-top: 0;
+  .topics-panel h2 {
+    margin: 0 0 0.75rem;
+  }
+
+  .read {
+    margin-top: 2rem;
+  }
+
+  .scroll {
+    scrollbar-width: thin;
+    scrollbar-color: var(--border) transparent;
   }
 
   .details {
@@ -351,6 +416,16 @@
   .note {
     margin: 0.5rem 0 0;
     font-size: 0.9rem;
+  }
+
+  .toggle {
+    margin-left: auto;
+    padding: 0.2rem 0.75rem;
+    font-size: 0.85rem;
+  }
+
+  .toggle[aria-expanded='true'] {
+    background: var(--surface-2);
   }
 
   .quiet {
@@ -470,22 +545,58 @@
     }
   }
 
-  /* Wide screens: player and details stay put on the left, reading on the right. */
+  /* Wide screens: the page fits the window and never scrolls. The player and summary
+     sit on the left, the topics on the right, and each text column scrolls on its own
+     once it is taller than the space it has. */
   @media (min-width: 60rem) {
     .layout {
+      flex: 1;
+      min-height: 0;
       display: grid;
-      grid-template-columns: minmax(0, 7fr) minmax(0, 5fr);
-      gap: 2.5rem;
+      /* The video column narrows on short windows so the summary under it keeps
+         about 14rem of height. */
+      grid-template-columns:
+        minmax(0, clamp(28rem, calc((100dvh - 33rem) * 16 / 9), 58%))
+        minmax(0, 1fr);
+      grid-template-rows: auto minmax(0, 1fr);
+      grid-template-areas:
+        'watch topics'
+        'read topics';
+      column-gap: 2.5rem;
       align-items: start;
     }
 
     .watch {
-      position: sticky;
-      top: 1rem;
+      grid-area: watch;
+    }
+
+    .topics-panel {
+      grid-area: topics;
+    }
+
+    .read {
+      grid-area: read;
+      margin-top: 0;
+    }
+
+    .panel {
+      display: flex;
+      flex-direction: column;
+      max-height: 100%;
+      min-height: 0;
+    }
+
+    .panel .scroll {
+      min-height: 0;
+      overflow-y: auto;
+      overscroll-behavior: contain;
+      /* Room for the highlighted topic, which reaches past the column edge. */
+      margin: 0 -0.75rem;
+      padding: 0 0.75rem;
     }
 
     .details {
-      margin-bottom: 0;
+      margin-bottom: 1.25rem;
     }
   }
 

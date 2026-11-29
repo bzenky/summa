@@ -72,7 +72,21 @@ a {
 }
 
 .page.wide {
-  max-width: 78rem;
+  max-width: 96rem;
+}
+
+/* The video page fills the window on wide screens and scrolls inside its columns. */
+@media (min-width: 60rem) {
+  .page.wide {
+    height: 100dvh;
+    display: flex;
+    flex-direction: column;
+    padding-bottom: 1.25rem;
+  }
+
+  .page.wide > astro-island {
+    display: contents;
+  }
 }
 
 .site-header {
