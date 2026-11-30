@@ -20,9 +20,9 @@
   let loadError = $state('');
   let query = $state('');
   let filter = $state<FilterKey>('all');
-  let urls = $state('');
+  let url = $state('');
   let adding = $state(false);
-  let urlErrors = $state<{ url: string; message: string }[]>([]);
+  let addError = $state('');
   let language = $state('');
   let source = $state<Source>('captions');
   let serverDefault = $state('');
@@ -75,41 +75,32 @@
 
   async function submit(event: Event) {
     event.preventDefault();
-    const lines = urls
-      .split('\n')
-      .map((l) => l.trim())
-      .filter(Boolean);
-    if (!lines.length || adding) return;
+    const link = url.trim();
+    if (!link || adding) return;
     adding = true;
     rememberLanguage(language);
-    const failed: { url: string; message: string }[] = [];
-    for (const url of lines) {
-      try {
-        await addJob(url, language, source);
-      } catch (error) {
-        failed.push({ url, message: error instanceof Error ? error.message : String(error) });
-      }
+    try {
+      await addJob(link, language, source);
+      url = '';
+      addError = '';
+    } catch (error) {
+      addError = error instanceof Error ? error.message : String(error);
     }
-    urlErrors = failed;
-    urls = failed.map((f) => f.url).join('\n');
     adding = false;
     await poller?.refresh();
-  }
-
-  function onKeydown(event: KeyboardEvent) {
-    if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) submit(event);
   }
 </script>
 
 <form onsubmit={submit} class="add">
-  <label for="urls" class="muted">Paste YouTube links, one per line</label>
-  <textarea
-    id="urls"
-    rows="3"
+  <label for="url" class="muted">Paste a YouTube link</label>
+  <input
+    id="url"
+    type="text"
+    inputmode="url"
+    autocomplete="off"
     placeholder="https://youtu.be/..."
-    bind:value={urls}
-    onkeydown={onKeydown}
-  ></textarea>
+    bind:value={url}
+  />
   <div class="row">
     <LanguageSelect
       id="language"
@@ -124,19 +115,14 @@
     <button class="primary" type="submit" disabled={adding || !language}>
       {adding ? 'Adding' : 'Summarize'}
     </button>
-    <span class="muted hint">Enter to submit, Shift+Enter for a new line</span>
   </div>
   {#if source === 'audio'}
     <p class="muted note">
       Transcribes on this computer. Slower than captions, about 20 minutes per hour of video.
     </p>
   {/if}
-  {#if urlErrors.length}
-    <ul class="errors" role="alert">
-      {#each urlErrors as e}
-        <li class="error"><code>{e.url}</code> {e.message}</li>
-      {/each}
-    </ul>
+  {#if addError}
+    <p class="error note" role="alert">{addError}</p>
   {/if}
 </form>
 
@@ -179,16 +165,12 @@
   .add {
     display: flex;
     flex-direction: column;
-    gap: 0.5rem;
+    gap: 0.75rem;
     margin-bottom: 2rem;
   }
 
-  textarea {
-    resize: vertical;
-  }
-
   .note {
-    margin: 0.5rem 0 0;
+    margin: 0;
     font-size: 0.9rem;
   }
 
@@ -197,24 +179,6 @@
     flex-wrap: wrap;
     align-items: center;
     gap: 0.75rem;
-  }
-
-  .hint {
-    font-size: 0.85rem;
-  }
-
-  /* Touch keyboards have no Shift+Enter. */
-  @media (pointer: coarse), (max-width: 34rem) {
-    .hint {
-      display: none;
-    }
-  }
-
-  .errors {
-    margin: 0;
-    padding: 0;
-    list-style: none;
-    font-size: 0.9rem;
   }
 
   .tools {

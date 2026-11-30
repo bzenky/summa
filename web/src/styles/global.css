@@ -107,11 +107,6 @@ a {
   text-decoration: none;
 }
 
-.site-header span {
-  color: var(--muted);
-  font-size: 0.9rem;
-}
-
 h1,
 h2 {
   line-height: 1.25;
