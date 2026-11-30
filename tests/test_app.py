@@ -110,7 +110,7 @@ def test_missing_build_gives_503_page_and_api_still_works(client, tmp_path, monk
     with TestClient(create_app(settings, start_worker=False)) as c:
         res = c.get("/")
         assert res.status_code == 503
-        assert "npm --prefix web run build" in res.text
+        assert "Install Node.js" in res.text
         assert c.get("/api/jobs").status_code == 200
 
 

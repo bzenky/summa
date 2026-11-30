@@ -38,12 +38,11 @@ Then start summa and open http://127.0.0.1:8000.
 ./scripts/install-service.sh
 ```
 
-The script builds the web UI, starts a systemd user service, and links `summa` into `~/.local/bin`.
+The script starts a systemd user service and links `summa` into `~/.local/bin`.
 
 **macOS, or Linux without systemd.** Run it in a terminal:
 
 ```
-npm --prefix web ci && npm --prefix web run build
 .venv/bin/summa serve
 ```
 
@@ -53,11 +52,10 @@ npm --prefix web ci && npm --prefix web run build
 git clone https://github.com/bzenky/summa.git; cd summa
 py -m venv .venv; .venv\Scripts\pip install -e .
 ollama pull qwen2.5:7b
-npm --prefix web ci; npm --prefix web run build
 .venv\Scripts\summa serve
 ```
 
-Without the service, summa runs while the terminal stays open; stop it with Ctrl+C. Run `npm --prefix web run build` again after you pull new code.
+`summa serve` builds the web UI when it starts, and rebuilds it when you start it after pulling new code. The first start takes a minute. Without the service, summa runs while the terminal stays open; stop it with Ctrl+C.
 
 ## Choose a model
 

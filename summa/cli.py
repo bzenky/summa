@@ -54,8 +54,17 @@ def _show(store: Store, args) -> int:
 
 
 def _serve(store: Store, args) -> int:
+    import subprocess
+
     import uvicorn
 
+    from summa import web
+
+    try:
+        web.build()
+    except subprocess.CalledProcessError:
+        print("Building the web UI failed. See the npm output above.", file=sys.stderr)
+        return 1
     uvicorn.run("summa.app:create_app", factory=True, host=args.host, port=args.port)
     return 0
 

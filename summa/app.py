@@ -1,7 +1,6 @@
 from contextlib import asynccontextmanager
 from dataclasses import asdict
 from typing import Annotated
-from pathlib import Path
 
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import HTMLResponse
@@ -11,14 +10,14 @@ from pydantic import BaseModel, StringConstraints
 from summa.config import Settings
 from summa.store import Job, Source, Status, Store, Task
 from summa.summarize import AUTO_LANGUAGE, new_client, ollama_state
+from summa.web import WEB
 from summa.worker import Worker
 
-DIST = Path(__file__).resolve().parent.parent / "web" / "dist"
+DIST = WEB / "dist"
 
 NOT_BUILT = (
     "<!doctype html><title>summa</title><h1>The web UI is not built</h1>"
-    "<p>Run <code>npm --prefix web install &amp;&amp; npm --prefix web run build</code>, "
-    "then restart <code>summa serve</code>.</p>"
+    "<p>Install Node.js, then restart <code>summa serve</code>. It builds the UI on start.</p>"
 )
 
 
