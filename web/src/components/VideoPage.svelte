@@ -1,10 +1,10 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { ApiError, deleteJob, getJob, requeueJob, type Job, type Source } from '../lib/api';
+  import { ApiError, deleteJob, getJob, requeueJob, type Job, type Requeue, type Source } from '../lib/api';
   import { formatDate, formatDuration, jobTitle, shownLanguage, timestampToSeconds } from '../lib/format';
   import { copyMarkdown, copyRich } from '../lib/export';
   import { isActiveStatus, startPolling, type Poller } from '../lib/poll';
-  import { languageLabel } from '../lib/languages';
+  import { AUTO_LANGUAGE, languageLabel } from '../lib/languages';
   import LanguageSelect from './LanguageSelect.svelte';
   import Player from './Player.svelte';
   import Progress from './Progress.svelte';
@@ -37,6 +37,15 @@
 
   const active = $derived(job ? isActiveStatus(job.status) : false);
   const language = $derived(job ? shownLanguage(job) : null);
+  // Changing only the language translates the current summary instead of redoing it.
+  const canTranslate = $derived(
+    job?.status === 'done' &&
+      !!job.summary &&
+      !!target &&
+      target !== AUTO_LANGUAGE &&
+      target !== language &&
+      targetSource === job.summary.source,
+  );
   const starts = $derived(job?.summary?.topics.map((t) => timestampToSeconds(t.start)) ?? []);
   // The topic being played: the last one that starts at or before the playhead.
   const playing = $derived(
@@ -109,7 +118,7 @@
     copiedTimer = setTimeout(() => (copied = null), 2000);
   }
 
-  const requeue = (changes?: { language?: string; source?: Source }) =>
+  const requeue = (changes?: Requeue) =>
     act(async () => {
       job = await requeueJob(job!.id, changes);
       await poller?.refresh();
@@ -182,16 +191,31 @@
               <option value="captions">From captions</option>
               <option value="audio">Transcribe audio</option>
             </select>
+            {#if canTranslate}
+              <button
+                type="button"
+                class="primary"
+                onclick={() => requeue({ language: target, translate: true })}
+                disabled={busy || active}
+              >
+                Translate
+              </button>
+            {/if}
             <button
               type="button"
               onclick={() => requeue({ language: target, source: targetSource ?? undefined })}
               disabled={busy || active || !target}
             >
-              Re-summarize
+              {canTranslate ? 'Re-summarize from scratch' : 'Re-summarize'}
             </button>
             <button type="button" class="danger quiet" onclick={remove} disabled={busy}>Delete</button>
           </div>
-          {#if targetSource === 'audio' && job.summary?.source !== 'audio' && !active}
+          {#if canTranslate && !active}
+            <p class="muted note">
+              Translate keeps the topics and timestamps and makes a single model call. Re-summarize
+              reads the whole video again and may pick different topics.
+            </p>
+          {:else if targetSource === 'audio' && job.summary?.source !== 'audio' && !active}
             <p class="muted note">
               Transcribes on this computer. Slower than captions, about 20 minutes per hour of video.
             </p>
@@ -265,7 +289,11 @@
         {#if active}
           <div class="banner">
             <Progress {job} onchange={() => poller?.refresh()} />
-            {#if job.summary}<p class="muted">Re-summarizing. Showing the previous summary.</p>{/if}
+            {#if job.summary}
+              <p class="muted">
+                {job.task === 'translate' ? 'Translating' : 'Re-summarizing'}. Showing the previous summary.
+              </p>
+            {/if}
           </div>
         {/if}
 

@@ -9,8 +9,8 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, StringConstraints
 
 from summa.config import Settings
-from summa.store import Job, Source, Store
-from summa.summarize import new_client, ollama_state
+from summa.store import Job, Source, Status, Store, Task
+from summa.summarize import AUTO_LANGUAGE, new_client, ollama_state
 from summa.worker import Worker
 
 DIST = Path(__file__).resolve().parent.parent / "web" / "dist"
@@ -34,6 +34,7 @@ class NewJob(BaseModel):
 class Requeue(BaseModel):
     language: Language | None = None
     source: Source | None = None
+    translate: bool = False
 
 
 def _json(job: Job) -> dict:
@@ -94,9 +95,18 @@ def create_app(settings: Settings | None = None, start_worker: bool = True) -> F
 
     @app.post("/api/jobs/{job_id}/requeue")
     def requeue_job(job_id: int, body: Requeue | None = None):
-        existing(job_id)
+        current = existing(job_id)
         body = body or Requeue()
-        job = store.requeue(job_id, body.language, body.source)
+        task = Task.SUMMARIZE
+        if body.translate:
+            if current.status is not Status.DONE or current.summary is None:
+                raise HTTPException(409, "Only a finished summary can be translated")
+            if not body.language or body.language == AUTO_LANGUAGE:
+                raise HTTPException(400, "Choose a language to translate into")
+            if body.source not in (None, current.summary.source):
+                raise HTTPException(400, "Translating keeps the transcript source")
+            task = Task.TRANSLATE
+        job = store.requeue(job_id, body.language, body.source, task)
         if job is None:
             raise HTTPException(409, "Job is already queued or running")
         worker.wake()

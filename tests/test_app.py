@@ -191,3 +191,27 @@ def test_status_reports_the_model_and_whether_ollama_has_it(client, monkeypatch)
     mock = httpx.MockTransport(lambda r: httpx.Response(200, json=pulled))
     monkeypatch.setattr(app_module, "new_client", lambda: httpx.Client(transport=mock))
     assert client.get("/api/status").json() == {"model": "m:1", "ollama": "ready"}
+
+
+def test_requeue_with_translate_queues_a_translation(client, tmp_path):
+    summary = Summary([Topic("t", "e", "00:05")], "s", "English")
+    job_id = finish_job(client, tmp_path, lambda s, i: s.finish(i, summary, "m"))
+    requeued = client.post(f"/api/jobs/{job_id}/requeue", json={"language": "French", "translate": True})
+    assert requeued.status_code == 200
+    assert (requeued.json()["task"], requeued.json()["language"]) == ("translate", "French")
+
+
+@pytest.mark.parametrize(
+    "body", [{"translate": True}, {"language": "auto", "translate": True},
+             {"language": "French", "source": "audio", "translate": True}],
+)
+def test_translate_needs_a_real_language_and_the_same_source(client, tmp_path, body):
+    summary = Summary([Topic("t", "e", "00:05")], "s", "English")
+    job_id = finish_job(client, tmp_path, lambda s, i: s.finish(i, summary, "m"))
+    assert client.post(f"/api/jobs/{job_id}/requeue", json=body).status_code == 400
+
+
+def test_translate_without_a_summary_is_409(client, tmp_path):
+    job_id = finish_job(client, tmp_path, lambda s, i: s.fail(i, "boom"))
+    body = {"language": "French", "translate": True}
+    assert client.post(f"/api/jobs/{job_id}/requeue", json=body).status_code == 409

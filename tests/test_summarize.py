@@ -15,6 +15,7 @@ from summa.summarize import (
     ollama_state,
     render_blocks,
     summarize,
+    translate,
 )
 from summa.youtube import Segment, Source
 
@@ -219,3 +220,31 @@ def test_ollama_state_is_offline_when_unreachable_or_broken():
     assert ollama_state(settings(), client_for(refuse)) == OllamaState.OFFLINE
     assert ollama_state(settings(), client_for(lambda r: httpx.Response(500))) == OllamaState.OFFLINE
     assert ollama_state(settings(), client_for(lambda r: httpx.Response(200, text="<html>"))) == OllamaState.OFFLINE
+
+
+def test_translate_keeps_timestamps_and_order_and_sets_the_language():
+    original = Summary(
+        [Topic("Olá", "Explicação", "00:10"), Topic("Fim", "Tchau", "02:00")],
+        "Um.\n\nDois.", "Português (Brasil)", Source.AUDIO,
+    )
+    seen = []
+
+    def handler(request):
+        seen.append(json.loads(request.content))
+        topics = [{"title": "Hello", "explanation": "Explanation"}, {"title": "End", "explanation": "Bye"}]
+        return reply(topics, summary=("One.", "Two."))
+
+    result = translate(original, "English", settings(), client_for(handler))
+    assert [(t.title, t.start) for t in result.topics] == [("Hello", "00:10"), ("End", "02:00")]
+    assert (result.summary, result.language, result.source) == ("One.\n\nTwo.", "English", Source.AUDIO)
+    schema = seen[0]["format"]["properties"]
+    assert (schema["topics"]["minItems"], schema["topics"]["maxItems"]) == (2, 2)
+    assert (schema["summary"]["minItems"], schema["summary"]["maxItems"]) == (2, 2)
+    assert "English" in seen[0]["messages"][0]["content"]
+
+
+def test_translate_fails_when_the_model_drops_a_topic():
+    original = Summary([Topic("A", "a", "00:00"), Topic("B", "b", "00:30")], "S.")
+    handler = lambda request: reply([{"title": "A", "explanation": "a"}], summary=("S.",))
+    with pytest.raises(SummaryError):
+        translate(original, "French", settings(), client_for(handler))

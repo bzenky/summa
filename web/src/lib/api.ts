@@ -2,6 +2,8 @@ export type Status = 'queued' | 'running' | 'done' | 'no_captions' | 'failed';
 
 export type Source = 'captions' | 'audio';
 
+export type Task = 'summarize' | 'translate';
+
 export interface Topic {
   title: string;
   explanation: string;
@@ -28,6 +30,7 @@ export interface Job {
   summary: Summary | null;
   model: string | null;
   source: Source;
+  task: Task;
   cancel_requested: boolean;
   created_at: string;
   updated_at: string;
@@ -75,7 +78,13 @@ export const getStatus = () => request<{ model: string; ollama: OllamaState }>('
 export const addJob = (url: string, language: string, source: Source) =>
   request<Job>('/jobs', json({ url, language, source }));
 
-export const requeueJob = (id: number, changes: { language?: string; source?: Source } = {}) =>
+export interface Requeue {
+  language?: string;
+  source?: Source;
+  translate?: boolean;
+}
+
+export const requeueJob = (id: number, changes: Requeue = {}) =>
   request<Job>(`/jobs/${id}/requeue`, json(changes));
 
 export const cancelJob = (id: number) => request<Job>(`/jobs/${id}/cancel`, { method: 'POST' });

@@ -18,6 +18,11 @@ class Status(StrEnum):
     FAILED = "failed"
 
 
+class Task(StrEnum):
+    SUMMARIZE = "summarize"
+    TRANSLATE = "translate"
+
+
 _SCHEMA = f"""
 CREATE TABLE IF NOT EXISTS jobs (
     id INTEGER PRIMARY KEY,
@@ -32,6 +37,7 @@ CREATE TABLE IF NOT EXISTS jobs (
     result_json TEXT,
     model TEXT,
     source TEXT NOT NULL DEFAULT 'captions',
+    task TEXT NOT NULL DEFAULT 'summarize',
     transcript_json TEXT,
     cancel_requested INTEGER NOT NULL DEFAULT 0,
     created_at TEXT,
@@ -54,6 +60,7 @@ class Job:
     summary: Summary | None
     model: str | None
     source: Source
+    task: Task
     cancel_requested: bool
     created_at: str
     updated_at: str
@@ -74,6 +81,7 @@ class Job:
             summary=Summary.from_json(raw) if raw else None,
             model=row["model"],
             source=Source(row["source"]),
+            task=Task(row["task"]),
             cancel_requested=bool(row["cancel_requested"]),
             created_at=row["created_at"],
             updated_at=row["updated_at"],
@@ -97,6 +105,8 @@ class Store:
                     conn.execute(f"ALTER TABLE jobs ADD COLUMN {column} TEXT")
             if "source" not in columns:
                 conn.execute("ALTER TABLE jobs ADD COLUMN source TEXT NOT NULL DEFAULT 'captions'")
+            if "task" not in columns:
+                conn.execute("ALTER TABLE jobs ADD COLUMN task TEXT NOT NULL DEFAULT 'summarize'")
             if "cancel_requested" not in columns:
                 conn.execute(
                     "ALTER TABLE jobs ADD COLUMN cancel_requested INTEGER NOT NULL DEFAULT 0"
@@ -124,18 +134,18 @@ class Store:
                 (video_id, url.strip(), language, source, now, now),
             )
             conn.execute(
-                "UPDATE jobs SET status='queued', error=NULL, language=?, source=?, updated_at=? "
-                "WHERE video_id=? AND status='failed'",
+                "UPDATE jobs SET status='queued', task='summarize', error=NULL, language=?, source=?, "
+                "updated_at=? WHERE video_id=? AND status='failed'",
                 (language, source, now, video_id),
             )
             conn.execute(
-                "UPDATE jobs SET language=?, source=?, updated_at=? "
+                "UPDATE jobs SET task='summarize', language=?, source=?, updated_at=? "
                 "WHERE video_id=? AND status='queued' AND (language IS NOT ? OR source IS NOT ?)",
                 (language, source, now, video_id, language, source),
             )
             conn.execute(
-                "UPDATE jobs SET status='queued', error=NULL, progress=NULL, language=?, source=?, "
-                "updated_at=? WHERE video_id=? AND status IN ('done', 'no_captions') "
+                "UPDATE jobs SET status='queued', task='summarize', error=NULL, progress=NULL, "
+                "language=?, source=?, updated_at=? WHERE video_id=? AND status IN ('done', 'no_captions') "
                 "AND (language IS NOT ? OR source IS NOT ?)",
                 (language, source, now, video_id, language, source),
             )
@@ -243,14 +253,19 @@ class Store:
             )
 
     def requeue(
-        self, job_id: int, language: str | None = None, source: Source | None = None
+        self,
+        job_id: int,
+        language: str | None = None,
+        source: Source | None = None,
+        task: Task = Task.SUMMARIZE,
     ) -> Job | None:
         with self._conn() as conn:
             return self._one(
                 conn,
-                "UPDATE jobs SET status='queued', error=NULL, progress=NULL, "
+                "UPDATE jobs SET status='queued', task=?, error=NULL, progress=NULL, "
                 "language=COALESCE(?, language), source=COALESCE(?, source), updated_at=? "
                 "WHERE id=? AND status IN ('done', 'failed', 'no_captions') RETURNING *",
+                task,
                 language,
                 source,
                 _now(),

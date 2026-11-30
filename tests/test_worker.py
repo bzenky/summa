@@ -4,7 +4,7 @@ import pytest
 
 from summa import worker
 from summa.config import Settings
-from summa.store import Source, Status, Store
+from summa.store import Source, Status, Store, Task
 from summa.summarize import OllamaUnavailable, Summary, Topic
 from summa.youtube import Metadata, NoCaptions, Segment
 
@@ -227,3 +227,33 @@ def test_finished_summary_records_the_job_source(store, settings, monkeypatch):
     job = audio_job(store)
     worker.process(job, store, settings, client=None)
     assert store.get(job.id).summary.source is Source.AUDIO
+
+
+def test_translate_task_translates_without_fetching_or_summarizing(store, settings, monkeypatch):
+    original = Summary([Topic("Olá", "e", "00:05")], "s", "Português (Brasil)")
+    job = claimed(store)
+    store.finish(job.id, original, "old:7b")
+
+    def forbidden(*a, **k):
+        raise AssertionError("translate must not refetch or resummarize")
+
+    monkeypatch.setattr(worker.youtube, "fetch_metadata", forbidden)
+    monkeypatch.setattr(worker, "summarize", forbidden)
+    monkeypatch.setattr(
+        worker, "translate",
+        lambda s, lang, *a: dataclasses.replace(s, topics=[Topic("Hello", "e", "00:05")], language=lang),
+    )
+    store.requeue(job.id, "English", task=Task.TRANSLATE)
+    worker.process(store.claim_next(), store, settings, client=None)
+    done = store.get(job.id)
+    assert (done.status, done.language, done.model) == (Status.DONE, "English", "old:7b")
+    assert done.summary.topics == [Topic("Hello", "e", "00:05")]
+
+
+def test_a_new_summarize_request_resets_a_translate_task(store):
+    job = claimed(store)
+    store.finish(job.id, Summary([Topic("t", "e", "00:00")], "s", "English"), "m")
+    store.requeue(job.id, "French", task=Task.TRANSLATE)
+    store.claim_next()
+    store.fail(job.id, "boom")
+    assert store.requeue(job.id).task is Task.SUMMARIZE

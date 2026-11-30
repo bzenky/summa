@@ -136,7 +136,9 @@ def _chunks(blocks: list[str], budget: float) -> list[list[str]]:
     return chunks
 
 
-def _chat(prompt: str, schema: dict, settings: Settings, client: httpx.Client) -> Summary:
+def _chat(
+    prompt: str, schema: dict, settings: Settings, client: httpx.Client, system: str | None = None
+) -> Summary:
     options = {"num_ctx": settings.num_ctx, "temperature": 0.2, "num_predict": MAX_OUTPUT_TOKENS}
     if settings.num_gpu is not None:
         options["num_gpu"] = settings.num_gpu
@@ -147,7 +149,7 @@ def _chat(prompt: str, schema: dict, settings: Settings, client: httpx.Client) -
         "format": schema,
         "options": options,
         "messages": [
-            {"role": "system", "content": _system(settings)},
+            {"role": "system", "content": system or _system(settings)},
             {"role": "user", "content": prompt},
         ],
     }
@@ -269,6 +271,59 @@ def summarize(
         parts.append(_part(title, chunk, per_part, settings, client))
     on_progress("Writing summary")
     return _in_time_order(_merge(title, chunks, parts, settings, client))
+
+
+def translate(summary: Summary, language: str, settings: Settings, client: httpx.Client) -> Summary:
+    """Translate topics and summary, keeping each topic's timestamp untouched."""
+    paragraphs = summary.summary.split("\n\n")
+    count = len(summary.topics)
+    schema = {
+        "type": "object",
+        "properties": {
+            "topics": {
+                "type": "array",
+                "items": {
+                    "type": "object",
+                    "properties": {"title": {"type": "string"}, "explanation": {"type": "string"}},
+                    "required": ["title", "explanation"],
+                },
+                "minItems": count,
+                "maxItems": count,
+            },
+            "summary": {
+                "type": "array",
+                "items": {"type": "string"},
+                "minItems": len(paragraphs),
+                "maxItems": len(paragraphs),
+            },
+        },
+        "required": ["topics", "summary"],
+    }
+    source = {
+        "topics": [{"title": t.title, "explanation": t.explanation} for t in summary.topics],
+        "summary": paragraphs,
+    }
+    system = (
+        f"You are a translator. Reply only with JSON matching the schema, written entirely in "
+        f"{language}. Translate every topic title, every explanation and every paragraph. "
+        "Never copy text in the original language. Keep the same order and meaning, and do "
+        "not add, merge or drop anything."
+    )
+    origin = f" from {summary.language}" if summary.language else ""
+    prompt = (
+        f"Translate this video summary{origin} into {language}.\n\n"
+        + json.dumps(source, ensure_ascii=False, indent=1)
+    )
+    translated = _chat(prompt, schema, settings, client, system)
+    if len(translated.topics) != count:
+        raise SummaryError(
+            f"The model returned {len(translated.topics)} topics instead of {count} while translating."
+        )
+    topics = [
+        Topic(new.title, new.explanation, old.start)
+        for old, new in zip(summary.topics, translated.topics)
+    ]
+    return dataclasses.replace(summary, topics=topics, summary=translated.summary, language=language)
 
 
 def new_client() -> httpx.Client:

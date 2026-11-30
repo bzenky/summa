@@ -6,8 +6,8 @@ import httpx
 
 from summa import youtube
 from summa.config import Settings
-from summa.store import Job, Source, Store
-from summa.summarize import new_client, summarize
+from summa.store import Job, Source, Store, Task
+from summa.summarize import new_client, summarize, translate
 from summa.transcribe import transcribe_audio
 
 
@@ -25,6 +25,13 @@ def process(job: Job, store: Store, settings: Settings, client: httpx.Client) ->
         store.set_progress(job.id, label)
 
     try:
+        if job.task is Task.TRANSLATE and job.summary:
+            progress("Translating")
+            summary = translate(job.summary, language, settings, client)
+            if store.cancel_requested(job.id):
+                raise Cancelled
+            store.finish(job.id, summary, job.model or settings.model)
+            return
         progress("Fetching video info")
         meta = youtube.fetch_metadata(job.video_id)
         store.set_metadata(job.id, meta)

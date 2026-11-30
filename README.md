@@ -12,6 +12,7 @@
 - A web UI with searchable history, and a CLI over the same database.
 - A header badge shows the model and whether Ollama is running and has it pulled.
 - Re-summarize a video after changing the model, prompts or language.
+- Translate a summary into another language without re-reading the video. Topics and timestamps stay the same.
 - Cancel a video while it waits or runs. A cancelled re-summarize keeps the previous summary.
 - No captions? Transcribe the audio on your CPU with [faster-whisper](https://github.com/SYSTRAN/faster-whisper). The first run downloads the speech model.
 
