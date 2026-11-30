@@ -1,4 +1,6 @@
-<h1 align="center"><img src="web/public/favicon.svg" alt="" height="36"> summa</h1>
+<p align="center"><img src="web/public/favicon.svg" alt="" width="72" height="72"></p>
+
+<h1 align="center">summa</h1>
 
 <p align="center">Summarize YouTube videos locally and for free. Paste a link, get timestamped key topics and a short summary. summa reads the captions (or transcribes the audio when there are none) and runs a model of your choice through <a href="https://ollama.com">Ollama</a>. No API key needed.</p>
 
