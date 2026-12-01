@@ -1,5 +1,7 @@
+import bisect
 import dataclasses
 import json
+import logging
 import math
 from collections.abc import Callable
 from dataclasses import asdict, dataclass
@@ -17,6 +19,8 @@ MAX_OUTPUT_TOKENS = 2000
 CHUNK_TOKENS = 2000
 TOTAL_TOPICS = 12
 AUTO_LANGUAGE = "auto"
+
+log = logging.getLogger(__name__)
 
 
 class OllamaUnavailable(Exception):
@@ -202,8 +206,37 @@ def _system(settings: Settings) -> str:
     )
 
 
+def _stamp(block: str) -> str:
+    return block[1:block.index("]")]
+
+
 def _span(blocks: list[str]) -> str:
-    return f"{blocks[0][1:blocks[0].index(']')]} to {blocks[-1][1:blocks[-1].index(']')]}"
+    return f"{_stamp(blocks[0])} to {_stamp(blocks[-1])}"
+
+
+def _snap(summary: Summary, blocks: list[str]) -> Summary:
+    """Move each topic's start onto the block of `blocks` that holds it.
+
+    A time between two blocks goes to the earlier one, since that block's text covers it.
+    Times outside the range clamp to its first or last block; unreadable ones go to the first.
+    """
+    stamps = [_stamp(b) for b in blocks]
+    starts = [_seconds(s) for s in stamps]
+    topics, moved = [], 0
+    for topic in summary.topics:
+        if topic.start in stamps:
+            topics.append(topic)
+            continue
+        seconds = _seconds(topic.start)
+        i = 0 if seconds == math.inf else max(0, bisect.bisect_right(starts, seconds) - 1)
+        topics.append(dataclasses.replace(topic, start=stamps[i]))
+        moved += 1
+    if moved:
+        log.warning(
+            "Snapped %d of %d topic timestamps to transcript blocks (%s)",
+            moved, len(topics), _span(blocks),
+        )
+    return dataclasses.replace(summary, topics=topics)
 
 
 def _transcript(title: str | None, blocks: list[str]) -> str:
@@ -263,12 +296,12 @@ def summarize(
     chunks = _chunks(render_blocks(segments), budget)
     if len(chunks) == 1:
         on_progress("Summarizing")
-        return _in_time_order(_whole(title, chunks[0], settings, client))
+        return _in_time_order(_snap(_whole(title, chunks[0], settings, client), chunks[0]))
     per_part = min(4, max(2, math.ceil(TOTAL_TOPICS / len(chunks))))
     parts = []
     for i, chunk in enumerate(chunks, 1):
         on_progress(f"Summarizing part {i} of {len(chunks)}")
-        parts.append(_part(title, chunk, per_part, settings, client))
+        parts.append(_snap(_part(title, chunk, per_part, settings, client), chunk))
     on_progress("Writing summary")
     return _in_time_order(_merge(title, chunks, parts, settings, client))
 

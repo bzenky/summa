@@ -183,9 +183,41 @@ def test_topics_come_back_in_time_order():
         {"title": "Early", "explanation": "e", "start": "09:24"},
         {"title": "Hour", "explanation": "e", "start": "1:00:05"},
     ]
+    segs = [Segment(0, "a"), Segment(564, "b"), Segment(657, "c"), Segment(3605, "d")]
 
-    result = summarize([Segment(0, "hello")], None, settings(), client_for(lambda r: reply(topics)))
-    assert [t.title for t in result.topics] == ["Early", "Late", "Hour", "No stamp"]
+    result = summarize(segs, None, settings(), client_for(lambda r: reply(topics)))
+    assert [t.title for t in result.topics] == ["No stamp", "Early", "Late", "Hour"]
+
+
+@pytest.mark.parametrize(
+    ("given", "expected"),
+    [
+        ("01:30", "01:30"),  # exact block stamp is kept
+        ("01:47", "01:30"),  # rounded time goes to the block that holds it, not the nearest
+        ("02:00", "01:30"),
+        ("1:59:59", "02:01"),  # past the end clamps to the last block
+        ("soon", "00:00"),  # unreadable goes to the first block
+        ("", "00:00"),
+    ],
+)
+def test_topic_starts_snap_to_a_real_block(given, expected, caplog):
+    segs = [Segment(0, "a"), Segment(90, "b"), Segment(121, "c")]
+    topics = [{"title": "T", "explanation": "e", "start": given}]
+
+    with caplog.at_level("WARNING", logger="summa.summarize"):
+        result = summarize(segs, None, settings(), client_for(lambda r: reply(topics)))
+    assert result.topics[0].start == expected
+    assert ("Snapped 1 of 1" in caplog.text) == (given != expected)
+
+
+def test_each_part_snaps_into_its_own_range():
+    topics = [{"title": "T", "explanation": "e", "start": "00:00"}]
+    segs = [Segment(i * 40, "word " * 200) for i in range(20)]
+    result = summarize(segs, None, settings(num_ctx=4500), client_for(lambda r: reply(topics)))
+    starts = [t.start for t in result.topics]
+    assert len(starts) > 1
+    assert starts[0] == "00:00"
+    assert len(set(starts)) == len(starts)  # later parts clamp to their own first block
 
 
 def test_summary_records_its_source_and_old_summaries_read_as_captions():
