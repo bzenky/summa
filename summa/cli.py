@@ -84,8 +84,13 @@ def _source_flag(parser: argparse.ArgumentParser) -> None:
 
 
 def main(argv: list[str] | None = None) -> int:
+    try:
+        settings = Settings.from_env()
+    except ValueError as e:
+        print(f"Bad configuration: {e}", file=sys.stderr)
+        return 2
     parser = argparse.ArgumentParser(prog="summa", description="Local YouTube summarizer")
-    default_language = Settings.from_env().language
+    default_language = settings.language
     sub = parser.add_subparsers(dest="command", required=True)
     add = sub.add_parser("add", help="queue videos for the server's worker")
     add.add_argument("urls", nargs="+")
@@ -107,7 +112,7 @@ def main(argv: list[str] | None = None) -> int:
     serve.set_defaults(func=_serve)
     args = parser.parse_args(argv)
     try:
-        return args.func(Store(Settings.from_env().db_path), args)
+        return args.func(Store(settings.db_path), args)
     except ValueError as e:
         print(e, file=sys.stderr)
         return 2
