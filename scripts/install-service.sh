@@ -20,8 +20,32 @@ Restart=on-failure
 WantedBy=default.target
 EOF
 
+# Keep the YouTube libraries current: YouTube changes often, and old versions stop working.
+units=$(dirname "$unit")
+cat > "$units/summa-update.service" <<EOF
+[Unit]
+Description=Upgrade summa's YouTube libraries
+
+[Service]
+Type=oneshot
+ExecStart=$repo/scripts/update-youtube-libs.sh
+EOF
+cat > "$units/summa-update.timer" <<EOF
+[Unit]
+Description=Upgrade summa's YouTube libraries daily
+
+[Timer]
+OnCalendar=daily
+RandomizedDelaySec=1h
+Persistent=true
+
+[Install]
+WantedBy=timers.target
+EOF
+
 ln -sf "$repo/.venv/bin/summa" "$HOME/.local/bin/summa"
 systemctl --user daemon-reload
 systemctl --user enable summa
+systemctl --user enable --now summa-update.timer
 systemctl --user restart summa
 echo "summa is running at http://127.0.0.1:8000"

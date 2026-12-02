@@ -105,3 +105,56 @@ def test_metadata_failure_is_logged_and_leaves_title_unknown(monkeypatch, caplog
     assert youtube.fetch_metadata(VID) == youtube.Metadata(None, None)
     assert VID in caplog.text
     assert "not a bot" in caplog.text
+
+
+def _ydl_raising(message):
+    import yt_dlp
+
+    class Failing:
+        def __init__(self, opts):
+            pass
+
+        def __enter__(self):
+            raise yt_dlp.utils.DownloadError(message)
+
+        def __exit__(self, *exc):
+            return False
+
+    return Failing
+
+
+def test_blocked_captions_say_to_refresh_the_cookies(monkeypatch, tmp_path):
+    from youtube_transcript_api import IpBlocked
+
+    class BlockedApi:
+        def __init__(self, http_client=None):
+            pass
+
+        def list(self, video_id):
+            raise IpBlocked(video_id)
+
+    monkeypatch.setattr(youtube, "YouTubeTranscriptApi", BlockedApi)
+    monkeypatch.setattr(youtube, "_session", lambda cookies: None)
+    cookies = tmp_path / "cookies.txt"
+    with pytest.raises(youtube.YouTubeBlocked, match=r"^YouTube is blocking .*cookies\.txt have probably expired"):
+        youtube.fetch_transcript(VID, cookies)
+    with pytest.raises(youtube.YouTubeBlocked, match="Set SUMMA_COOKIES"):
+        youtube.fetch_transcript(VID)
+
+
+def test_bot_check_on_audio_download_says_to_refresh_the_cookies(monkeypatch, tmp_path):
+    import yt_dlp
+
+    # YouTube's own text, with its curly apostrophe.
+    message = "ERROR: [youtube] MN9dGgmLyso: Sign in to confirm you\u2019re not a bot. Use --cookies"
+    monkeypatch.setattr(yt_dlp, "YoutubeDL", _ydl_raising(message))
+    with pytest.raises(youtube.YouTubeBlocked, match="Set SUMMA_COOKIES"):
+        youtube.download_audio(VID, tmp_path)
+
+
+def test_other_download_errors_pass_through(monkeypatch, tmp_path):
+    import yt_dlp
+
+    monkeypatch.setattr(yt_dlp, "YoutubeDL", _ydl_raising("This video is unavailable"))
+    with pytest.raises(yt_dlp.utils.DownloadError, match="unavailable"):
+        youtube.download_audio(VID, tmp_path)

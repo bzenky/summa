@@ -10,6 +10,7 @@ import requests
 
 from youtube_transcript_api import (
     NoTranscriptFound,
+    RequestBlocked,
     TranscriptsDisabled,
     YouTubeTranscriptApi,
 )
@@ -28,6 +29,24 @@ class Source(StrEnum):
 
 class NoCaptions(Exception):
     pass
+
+
+class YouTubeBlocked(Exception):
+    """YouTube refused to serve this machine until it proves it is not a bot."""
+
+    def __init__(self, cookies: Path | None):
+        if cookies is None:
+            fix = "Set SUMMA_COOKIES to a cookies.txt file exported from your browser."
+        else:
+            fix = f"The cookies in {cookies} have probably expired: export them again."
+        super().__init__(
+            f"YouTube is blocking requests from this machine. {fix} "
+            "See \"YouTube asks to sign in\" in the README."
+        )
+
+
+# yt-dlp has no exception type for this, only the text of YouTube's challenge.
+_BOT_CHECK = "not a bot"
 
 
 @dataclass(frozen=True)
@@ -124,6 +143,8 @@ def fetch_transcript(
         snippets = chosen.fetch().snippets
     except (TranscriptsDisabled, NoTranscriptFound) as e:
         raise NoCaptions(video_id) from e
+    except RequestBlocked as e:
+        raise YouTubeBlocked(cookies) from e
     segments = [Segment(s.start, s.text) for s in snippets if s.text.strip()]
     if not segments:
         raise NoCaptions(video_id)
@@ -150,6 +171,11 @@ def download_audio(video_id: str, directory: Path, cookies: Path | None = None) 
     import yt_dlp
 
     opts = _ydl_opts(cookies, format="bestaudio/best", outtmpl=str(directory / "%(id)s.%(ext)s"))
-    with yt_dlp.YoutubeDL(opts) as ydl:
-        info = ydl.extract_info(f"https://www.youtube.com/watch?v={video_id}")
-        return Path(ydl.prepare_filename(info))
+    try:
+        with yt_dlp.YoutubeDL(opts) as ydl:
+            info = ydl.extract_info(f"https://www.youtube.com/watch?v={video_id}")
+            return Path(ydl.prepare_filename(info))
+    except yt_dlp.utils.DownloadError as e:
+        if _BOT_CHECK in str(e):
+            raise YouTubeBlocked(cookies) from e
+        raise

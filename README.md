@@ -91,6 +91,13 @@ systemctl --user stop summa      # stop
 
 Rerun `./scripts/install-service.sh` after changing the Node.js version.
 
+The installer also adds a daily timer that upgrades yt-dlp and youtube-transcript-api, since YouTube changes often and older versions stop working. It restarts summa only when a version changed, and a running job resumes after the restart. To run it now or see what it did:
+
+```
+systemctl --user start summa-update
+journalctl --user -u summa-update
+```
+
 CLI:
 
 ```
@@ -139,7 +146,7 @@ If jobs fail or lose their title and the log shows `Sign in to confirm you're no
 Environment=SUMMA_COOKIES=%h/.config/summa/cookies.txt
 ```
 
-summa sends the cookies with captions, metadata and audio requests. Keep the file private, because it logs in as you. When the cookies expire, export them again. yt-dlp warns that heavy use can get the account flagged, so a spare Google account is the safer choice.
+summa sends the cookies with captions, metadata and audio requests. Keep the file private, because it logs in as you. When the cookies expire, jobs fail with "YouTube is blocking requests from this machine": export them again. yt-dlp warns that heavy use can get the account flagged, so a spare Google account is the safer choice.
 
 ## Ollama on Windows with summa in WSL
 
