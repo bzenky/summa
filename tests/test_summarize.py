@@ -99,11 +99,51 @@ def test_connect_timeout_still_means_unreachable():
 
 def test_answer_cut_off_at_the_output_limit_fails_clearly():
     def handler(request):
-        cut = {"message": {"content": '{"topics": [{"title": "T"'}, "done_reason": "length"}
+        cut = {
+            "message": {"content": '{"topics": [{"title": "T"'},
+            "done_reason": "length", "eval_count": MAX_OUTPUT_TOKENS,
+        }
         return httpx.Response(200, json=cut)
 
     with pytest.raises(SummaryError, match=f"passed {MAX_OUTPUT_TOKENS} tokens"):
         summarize([Segment(0, "x")], None, settings(), client_for(handler))
+
+
+def test_requests_ask_ollama_to_fail_instead_of_dropping_text():
+    sent = []
+
+    def handler(request):
+        sent.append(json.loads(request.content))
+        return reply()
+
+    summarize([Segment(0, "x")], None, settings(), client_for(handler))
+    assert (sent[0]["truncate"], sent[0]["shift"]) == (False, False)
+
+
+# Ollama words this error differently depending on whether the request has a schema.
+@pytest.mark.parametrize("error", [
+    "request (9000 tokens) exceeds the available context size (8192 tokens), try increasing it",
+    "the prompt is longer than the context length currently available to the model; shorten the "
+    "prompt, adjust the context length in settings, or use a model with a longer context length",
+])
+def test_prompt_over_the_context_names_the_setting(error):
+    def handler(request):
+        return httpx.Response(400, json={"error": error})
+
+    with pytest.raises(SummaryError, match=r"8192-token context\. Raise SUMMA_NUM_CTX"):
+        summarize([Segment(0, "x")], None, settings(8192), client_for(handler))
+
+
+def test_answer_that_fills_the_context_names_the_setting():
+    def handler(request):
+        cut = {
+            "message": {"content": '{"topics": ['},
+            "done_reason": "length", "prompt_eval_count": 8000, "eval_count": 192,
+        }
+        return httpx.Response(200, json=cut)
+
+    with pytest.raises(SummaryError, match="filled the 8192-token context"):
+        summarize([Segment(0, "x")], None, settings(8192), client_for(handler))
 
 
 def test_missing_model_names_pull_command():

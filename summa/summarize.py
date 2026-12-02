@@ -149,6 +149,10 @@ def _body(prompt: str, schema: dict, settings: Settings, system: str | None = No
         "model": settings.model,
         "stream": False,
         "keep_alive": "10m",
+        # Ollama otherwise fits an oversized request by silently dropping text: the start
+        # of the prompt, or older context once the answer fills the window. Fail instead.
+        "truncate": False,
+        "shift": False,
         "format": schema,
         "options": options,
         "messages": [
@@ -188,11 +192,21 @@ def _send(body: dict, settings: Settings, client: httpx.Client) -> Summary:
         raise OllamaUnavailable(
             f"Model {settings.model!r} not found on Ollama. Run: ollama pull {settings.model}"
         )
+    if resp.status_code == 400 and "context" in resp.text:
+        raise SummaryError(
+            f"The request does not fit the {settings.num_ctx}-token context. Raise SUMMA_NUM_CTX. "
+            f"Ollama said: {resp.text[:200]}"
+        )
     if resp.status_code >= 400:
         raise SummaryError(f"Ollama returned HTTP {resp.status_code}: {resp.text[:200]}")
     try:
         reply = resp.json()
         if reply.get("done_reason") == "length":
+            if reply.get("eval_count", 0) < MAX_OUTPUT_TOKENS:
+                raise SummaryError(
+                    f"The model's answer filled the {settings.num_ctx}-token context before "
+                    "finishing. Raise SUMMA_NUM_CTX."
+                )
             raise SummaryError(
                 f"The model's answer passed {MAX_OUTPUT_TOKENS} tokens without finishing, "
                 "so it was stopped."

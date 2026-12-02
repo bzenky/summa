@@ -112,7 +112,7 @@ Environment variables, set via `systemctl --user edit summa` or in the shell bef
 | --- | --- | --- |
 | `SUMMA_MODEL` | `qwen2.5:7b` | Ollama model |
 | `SUMMA_OLLAMA_URL` | `http://localhost:11434` | Ollama server |
-| `SUMMA_NUM_CTX` | `16384` | Context window in tokens |
+| `SUMMA_NUM_CTX` | `16384` | Context window in tokens. A request that does not fit fails with an error; Ollama would otherwise cut it silently |
 | `SUMMA_NUM_GPU` | unset | GPU layers; `0` = CPU only |
 | `SUMMA_OLLAMA_TIMEOUT` | `600` | Seconds to wait for each Ollama answer before the job fails |
 | `SUMMA_WHISPER_MODEL` | `small` | Speech model for **Transcribe audio** |
