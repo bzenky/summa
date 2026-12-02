@@ -115,6 +115,7 @@ Environment variables, set via `systemctl --user edit summa` or in the shell bef
 | `SUMMA_OLLAMA_TIMEOUT` | `600` | Seconds to wait for each Ollama answer before the job fails |
 | `SUMMA_WHISPER_MODEL` | `small` | Speech model for **Transcribe audio** |
 | `SUMMA_LANGUAGE` | `English` | Default summary language |
+| `SUMMA_COOKIES` | unset | Netscape `cookies.txt` for YouTube, used when YouTube asks to sign in |
 | `SUMMA_DB` | `~/.local/share/summa/summa.db` | Database file (`%USERPROFILE%\.local\share\summa\summa.db` on Windows) |
 
 ## How it works
@@ -124,8 +125,19 @@ summa fetches metadata with `yt-dlp` and captions with `youtube-transcript-api`,
 ## Limitations
 
 - summa reads only what is said, so it misses on-screen content.
-- YouTube often blocks cloud IPs, so run it on a home connection.
+- YouTube often blocks cloud IPs, so run it on a home connection. If it asks to sign in, see [YouTube asks to sign in](#youtube-asks-to-sign-in).
 - YouTube only.
+
+## YouTube asks to sign in
+
+If jobs fail or lose their title and the log shows `Sign in to confirm you're not a bot` or `IpBlocked`, YouTube is blocking your IP. Export your YouTube cookies to a Netscape `cookies.txt` file, for example with a "cookies.txt" browser extension, and point summa at it:
+
+```
+[Service]
+Environment=SUMMA_COOKIES=%h/.config/summa/cookies.txt
+```
+
+summa sends the cookies with captions, metadata and audio requests. Keep the file private, because it logs in as you. When the cookies expire, export them again. yt-dlp warns that heavy use can get the account flagged, so a spare Google account is the safer choice.
 
 ## Ollama on Windows with summa in WSL
 
