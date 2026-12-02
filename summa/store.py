@@ -39,6 +39,7 @@ CREATE TABLE IF NOT EXISTS jobs (
     source TEXT NOT NULL DEFAULT 'captions',
     task TEXT NOT NULL DEFAULT 'summarize',
     transcript_json TEXT,
+    parts_json TEXT,
     cancel_requested INTEGER NOT NULL DEFAULT 0,
     created_at TEXT,
     updated_at TEXT
@@ -100,7 +101,7 @@ class Store:
             conn.execute("PRAGMA journal_mode=WAL")
             conn.execute(_SCHEMA)
             columns = {row["name"] for row in conn.execute("PRAGMA table_info(jobs)")}
-            for column in ("progress", "language", "transcript_json"):
+            for column in ("progress", "language", "transcript_json", "parts_json"):
                 if column not in columns:
                     conn.execute(f"ALTER TABLE jobs ADD COLUMN {column} TEXT")
             if "source" not in columns:
@@ -195,7 +196,8 @@ class Store:
 
     def finish(self, job_id: int, summary: Summary, model: str) -> None:
         self._set_status(
-            job_id, Status.DONE, result_json=summary.to_json(), model=model, error=None
+            job_id, Status.DONE, result_json=summary.to_json(), model=model, error=None,
+            parts_json=None,
         )
 
     def mark_no_captions(self, job_id: int) -> None:
@@ -283,6 +285,21 @@ class Store:
         raw = json.dumps([[s.start, s.text] for s in segments], ensure_ascii=False)
         with self._conn() as conn:
             conn.execute("UPDATE jobs SET transcript_json=? WHERE id=?", (raw, job_id))
+
+    def parts(self, job_id: int) -> dict[str, Summary]:
+        """Parts that a failed or interrupted run already summarized, by request key."""
+        with self._conn() as conn:
+            row = conn.execute("SELECT parts_json FROM jobs WHERE id=?", (job_id,)).fetchone()
+        if not row or not row["parts_json"]:
+            return {}
+        return {key: Summary.from_json(raw) for key, raw in json.loads(row["parts_json"]).items()}
+
+    def save_part(self, job_id: int, key: str, part: Summary) -> None:
+        with self._conn() as conn:
+            conn.execute(
+                "UPDATE jobs SET parts_json=json_set(COALESCE(parts_json, '{}'), ?, ?) WHERE id=?",
+                (f"$.{key}", part.to_json(), job_id),
+            )
 
     def list_jobs(self) -> list[Job]:
         with self._conn() as conn:

@@ -280,3 +280,26 @@ def test_translate_fails_when_the_model_drops_a_topic():
     handler = lambda request: reply([{"title": "A", "explanation": "a"}], summary=("S.",))
     with pytest.raises(SummaryError):
         translate(original, "French", settings(), client_for(handler))
+
+
+def test_saved_parts_are_reused_only_for_the_same_request():
+    calls = []
+
+    def handler(request):
+        calls.append(json.loads(request.content)["messages"][-1]["content"])
+        return reply()
+
+    segs = [Segment(i * 40, "word " * 200) for i in range(20)]
+    saved = {}
+    summarize(segs, "Title", settings(), client_for(handler), saved_parts=saved, on_part=saved.__setitem__)
+    parts = len(calls) - 1
+    assert len(saved) == parts > 1
+
+    calls.clear()
+    summarize(segs, "Title", settings(), client_for(handler), saved_parts=saved)
+    assert len(calls) == 1 and "consecutive parts of one video" in calls[0]
+
+    calls.clear()
+    other = dataclasses.replace(settings(), language="Portuguese")
+    summarize(segs, "Title", other, client_for(handler), saved_parts=saved)
+    assert len(calls) == parts + 1

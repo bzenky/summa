@@ -74,7 +74,7 @@ def test_progress_is_written_in_order_and_cleared_on_finish(store, settings, mon
     seen = []
     monkeypatch.setattr(worker.youtube, "fetch_transcript", lambda vid: [Segment(0, "hi")])
 
-    def fake_summarize(segments, title, settings, client, on_progress):
+    def fake_summarize(segments, title, settings, client, on_progress, **_):
         seen.append(store.get(job.id).progress)
         on_progress("Summarizing")
         seen.append(store.get(job.id).progress)
@@ -104,7 +104,7 @@ def test_progress_is_cleared_on_failure(store, settings, monkeypatch):
 def test_job_language_reaches_the_summarizer_and_is_stored(store, settings, monkeypatch, requested, used):
     seen = []
 
-    def fake_summarize(segments, title, settings, client, on_progress):
+    def fake_summarize(segments, title, settings, client, on_progress, **_):
         seen.append(settings.language)
         return Summary([Topic("t", "e", "00:00")], "s")
 
@@ -181,7 +181,7 @@ def test_cancel_during_summarizing_keeps_the_previous_summary(store, settings, m
     store.requeue(job.id, "Spanish")
     job = store.claim_next()
 
-    def summarize_then_get_cancelled(segments, title, settings, client, on_progress):
+    def summarize_then_get_cancelled(segments, title, settings, client, on_progress, **_):
         store.request_cancel(job.id)
         on_progress("Summarizing part 2 of 3")
         raise AssertionError("progress must stop a cancelled job")
@@ -257,3 +257,36 @@ def test_a_new_summarize_request_resets_a_translate_task(store):
     store.claim_next()
     store.fail(job.id, "boom")
     assert store.requeue(job.id).task is Task.SUMMARIZE
+
+
+def test_retry_after_a_failed_merge_reuses_the_parts_already_summarized(store, settings, monkeypatch):
+    import json
+
+    import httpx
+
+    calls = []
+
+    def handler(request):
+        prompt = json.loads(request.content)["messages"][-1]["content"]
+        merge = "consecutive parts of one video" in prompt
+        calls.append("merge" if merge else "part")
+        if merge and calls.count("merge") == 1:
+            return httpx.Response(500, text="out of memory")
+        topics = [] if merge else [{"title": "T", "explanation": "E", "start": "00:00"}]
+        return httpx.Response(200, json={"message": {"content": json.dumps({"topics": topics, "summary": ["S."]})}})
+
+    segments = [Segment(i * 40, "word " * 200) for i in range(20)]
+    monkeypatch.setattr(worker.youtube, "fetch_transcript", lambda vid: segments)
+    client = httpx.Client(transport=httpx.MockTransport(handler))
+
+    worker.process(claimed(store), store, settings, client)
+    job = store.list_jobs()[0]
+    assert job.status is Status.FAILED
+    first_parts = calls.count("part")
+    assert first_parts > 1 and len(store.parts(job.id)) == first_parts
+
+    worker.process(store.requeue(job.id), store, settings, client)
+    assert store.get(job.id).status is Status.DONE
+    assert calls.count("part") == first_parts
+    assert calls[-1] == "merge"
+    assert store.parts(job.id) == {}

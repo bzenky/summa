@@ -317,3 +317,18 @@ def test_restart_finishes_a_cancel_the_worker_never_saw(store):
     store.recover()
     assert store.get(job.id).status is Status.FAILED
     assert store.get(other.id).status is Status.QUEUED
+
+
+def test_saved_parts_read_back_until_the_job_finishes(store):
+    job = store.enqueue(A, EN)
+    assert store.parts(job.id) == {}
+    other = Summary([Topic("u", "f", None)], 'say "hi"')
+    store.save_part(job.id, "k1", SUMMARY)
+    store.save_part(job.id, "k2", other)
+    store.claim_next()
+    store.fail(job.id, "boom")
+    assert store.parts(job.id) == {"k1": SUMMARY, "k2": other}
+    store.requeue(job.id)
+    store.claim_next()
+    store.finish(job.id, SUMMARY, "m")
+    assert store.parts(job.id) == {}

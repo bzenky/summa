@@ -1,9 +1,10 @@
 import bisect
 import dataclasses
+import hashlib
 import json
 import logging
 import math
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import asdict, dataclass
 from enum import StrEnum
 
@@ -140,13 +141,11 @@ def _chunks(blocks: list[str], budget: float) -> list[list[str]]:
     return chunks
 
 
-def _chat(
-    prompt: str, schema: dict, settings: Settings, client: httpx.Client, system: str | None = None
-) -> Summary:
+def _body(prompt: str, schema: dict, settings: Settings, system: str | None = None) -> dict:
     options = {"num_ctx": settings.num_ctx, "temperature": 0.2, "num_predict": MAX_OUTPUT_TOKENS}
     if settings.num_gpu is not None:
         options["num_gpu"] = settings.num_gpu
-    body = {
+    return {
         "model": settings.model,
         "stream": False,
         "keep_alive": "10m",
@@ -157,6 +156,20 @@ def _chat(
             {"role": "user", "content": prompt},
         ],
     }
+
+
+def _key(body: dict) -> str:
+    """Identify a request by everything sent to the model, so any change to it misses."""
+    return hashlib.sha256(json.dumps(body, sort_keys=True).encode()).hexdigest()
+
+
+def _chat(
+    prompt: str, schema: dict, settings: Settings, client: httpx.Client, system: str | None = None
+) -> Summary:
+    return _send(_body(prompt, schema, settings, system), settings, client)
+
+
+def _send(body: dict, settings: Settings, client: httpx.Client) -> Summary:
     url = settings.ollama_url
     try:
         resp = client.post(
@@ -254,14 +267,12 @@ def _whole(title: str | None, blocks: list[str], settings: Settings, client: htt
     return _chat(prompt, WHOLE_SCHEMA, settings, client)
 
 
-def _part(
-    title: str | None, blocks: list[str], max_topics: int, settings: Settings, client: httpx.Client
-) -> Summary:
+def _part_body(title: str | None, blocks: list[str], max_topics: int, settings: Settings) -> dict:
     prompt = _transcript(title, blocks) + (
         f"This is one part of a longer video, from {_span(blocks)}. List its 1 to {max_topics} main "
         "topics in order, spread across the whole part. Then write one short paragraph."
     )
-    return _chat(prompt, _schema(max_topics, paragraphs=(1, 1)), settings, client)
+    return _body(prompt, _schema(max_topics, paragraphs=(1, 1)), settings)
 
 
 def _merge(
@@ -291,7 +302,15 @@ def summarize(
     settings: Settings,
     client: httpx.Client,
     on_progress: Callable[[str], None] = lambda label: None,
+    saved_parts: Mapping[str, Summary] | None = None,
+    on_part: Callable[[str, Summary], None] = lambda key, part: None,
 ) -> Summary:
+    """Summarize `segments`, in parts when they don't fit one call.
+
+    Each part's raw answer goes to `on_part` under a key derived from its whole request, and
+    a part whose key is in `saved_parts` is reused instead of asked again.
+    """
+    saved_parts = saved_parts or {}
     budget = min(settings.num_ctx - RESERVED_TOKENS, CHUNK_TOKENS)
     chunks = _chunks(render_blocks(segments), budget)
     if len(chunks) == 1:
@@ -301,7 +320,12 @@ def summarize(
     parts = []
     for i, chunk in enumerate(chunks, 1):
         on_progress(f"Summarizing part {i} of {len(chunks)}")
-        parts.append(_snap(_part(title, chunk, per_part, settings, client), chunk))
+        body = _part_body(title, chunk, per_part, settings)
+        key = _key(body)
+        if (part := saved_parts.get(key)) is None:
+            part = _send(body, settings, client)
+            on_part(key, part)
+        parts.append(_snap(part, chunk))
     on_progress("Writing summary")
     return _in_time_order(_merge(title, chunks, parts, settings, client))
 

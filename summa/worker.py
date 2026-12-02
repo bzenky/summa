@@ -36,7 +36,11 @@ def process(job: Job, store: Store, settings: Settings, client: httpx.Client) ->
         meta = youtube.fetch_metadata(job.video_id)
         store.set_metadata(job.id, meta)
         segments = _transcript(job, store, settings, progress)
-        summary = summarize(segments, meta.title, settings, client, progress)
+        summary = summarize(
+            segments, meta.title, settings, client, progress,
+            saved_parts=store.parts(job.id),
+            on_part=lambda key, part: store.save_part(job.id, key, part),
+        )
         if store.cancel_requested(job.id):
             raise Cancelled
         summary = dataclasses.replace(summary, language=language, source=job.source)
