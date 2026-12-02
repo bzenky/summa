@@ -52,6 +52,7 @@ def test_short_transcript_makes_one_call_and_parses():
     assert seen[0]["options"]["num_ctx"] == 16384
     assert seen[0]["options"]["num_predict"] == MAX_OUTPUT_TOKENS
     assert seen[0]["format"]["required"] == ["topics", "summary"]
+    assert "sponsor" in seen[0]["messages"][0]["content"]
     assert result.summary == "First.\n\nSecond."
     assert result.topics[0].title == "T"
 

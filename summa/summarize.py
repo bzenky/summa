@@ -214,7 +214,8 @@ def _system(settings: Settings) -> str:
         "You summarize YouTube video transcripts. Reply only with JSON matching the schema. "
         "Each topic has a short title, a one-line explanation, and a start timestamp "
         "copied exactly from one of the bracketed timestamps you were given. Never invent "
-        "or round a timestamp. The summary is a list of paragraphs. "
+        "or round a timestamp. The summary is a list of paragraphs. Leave out sponsor reads, "
+        "ads and requests to like or subscribe: they are not what the video is about. "
         + language
     )
 
