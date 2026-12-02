@@ -1,9 +1,11 @@
 from contextlib import asynccontextmanager
 from dataclasses import asdict
 from typing import Annotated
+from urllib.parse import urlsplit
 
-from fastapi import FastAPI, HTTPException
-from fastapi.responses import HTMLResponse
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.middleware.trustedhost import TrustedHostMiddleware
+from fastapi.responses import HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, StringConstraints
 
@@ -14,6 +16,11 @@ from summa.web import WEB
 from summa.worker import Worker
 
 DIST = WEB / "dist"
+
+# Hosts that only this machine can reach. Bound to one of them, the server also refuses
+# requests whose Host header names anything else, which stops DNS rebinding.
+LOOPBACK = ("localhost", "127.0.0.1")
+SAFE_METHODS = ("GET", "HEAD", "OPTIONS")
 
 NOT_BUILT = (
     "<!doctype html><title>summa</title><h1>The web UI is not built</h1>"
@@ -40,7 +47,9 @@ def _json(job: Job) -> dict:
     return asdict(job)
 
 
-def create_app(settings: Settings | None = None, start_worker: bool = True) -> FastAPI:
+def create_app(
+    settings: Settings | None = None, start_worker: bool = True, host: str = "127.0.0.1"
+) -> FastAPI:
     settings = settings or Settings.from_env()
     store = Store(settings.db_path)
     worker = Worker(store, settings)
@@ -54,6 +63,22 @@ def create_app(settings: Settings | None = None, start_worker: bool = True) -> F
         worker.stop()
 
     app = FastAPI(title="summa", lifespan=lifespan)
+
+    @app.middleware("http")
+    async def same_origin_writes(request: Request, call_next):
+        # Browsers send Origin with every cross-site POST, even ones that need no
+        # preflight, so a page on another site could otherwise cancel or requeue jobs.
+        origin = request.headers.get("origin")
+        if (
+            request.method not in SAFE_METHODS
+            and origin is not None
+            and urlsplit(origin).netloc != request.headers.get("host")
+        ):
+            return JSONResponse({"detail": "Cross-origin request refused"}, status_code=403)
+        return await call_next(request)
+
+    if host in LOOPBACK:
+        app.add_middleware(TrustedHostMiddleware, allowed_hosts=list(LOOPBACK))
 
     def existing(job_id: int) -> Job:
         job = store.get(job_id)

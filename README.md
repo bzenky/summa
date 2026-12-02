@@ -102,6 +102,8 @@ summa show ID       # print a summary
 
 `run` and `add` take `--lang LANGUAGE` (or `--lang auto` for the video's language). Without the service, `summa` is not on your PATH, so use `.venv/bin/summa` (`.venv\Scripts\summa` on Windows).
 
+`summa serve` listens on `127.0.0.1:8000`. It refuses requests sent from other websites, and requests that reach it under any name other than `localhost` or `127.0.0.1`. `--host 0.0.0.0` opens it to your network with **no authentication**: anyone who can reach the port can read, add, cancel and delete jobs.
+
 ## Configuration
 
 Environment variables, set via `systemctl --user edit summa` or in the shell before `summa serve`:

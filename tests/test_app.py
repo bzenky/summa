@@ -9,12 +9,13 @@ from summa.store import Store
 from summa.summarize import Summary, Topic
 
 URL = "https://youtu.be/jNQXAC9IVRw"
+BASE = "http://127.0.0.1:8000"
 
 
 @pytest.fixture
 def client(tmp_path):
     settings = Settings(tmp_path / "summa.db", "http://ollama.test", "m:1", 16384, "English")
-    with TestClient(create_app(settings, start_worker=False)) as c:
+    with TestClient(create_app(settings, start_worker=False), base_url=BASE) as c:
         yield c
 
 
@@ -99,7 +100,7 @@ def test_built_site_is_served_at_root(tmp_path, monkeypatch):
     (dist / "index.html").write_text("<h1>built</h1>")
     monkeypatch.setattr(app_module, "DIST", dist)
     settings = Settings(tmp_path / "s.db", "http://ollama.test", "m:1", 16384, "English")
-    with TestClient(create_app(settings, start_worker=False)) as c:
+    with TestClient(create_app(settings, start_worker=False), base_url=BASE) as c:
         assert "built" in c.get("/").text
         assert c.get("/api/jobs").json() == []
 
@@ -107,7 +108,7 @@ def test_built_site_is_served_at_root(tmp_path, monkeypatch):
 def test_missing_build_gives_503_page_and_api_still_works(client, tmp_path, monkeypatch):
     monkeypatch.setattr(app_module, "DIST", tmp_path / "nope")
     settings = Settings(tmp_path / "s.db", "http://ollama.test", "m:1", 16384, "English")
-    with TestClient(create_app(settings, start_worker=False)) as c:
+    with TestClient(create_app(settings, start_worker=False), base_url=BASE) as c:
         res = c.get("/")
         assert res.status_code == 503
         assert "Install Node.js" in res.text
@@ -215,3 +216,35 @@ def test_translate_without_a_summary_is_409(client, tmp_path):
     job_id = finish_job(client, tmp_path, lambda s, i: s.fail(i, "boom"))
     body = {"language": "French", "translate": True}
     assert client.post(f"/api/jobs/{job_id}/requeue", json=body).status_code == 409
+
+
+def test_cross_site_post_without_a_body_is_refused(client):
+    job = client.post("/api/jobs", json={"url": URL}).json()
+    res = client.post(f"/api/jobs/{job['id']}/cancel", headers={"Origin": "https://evil.example"})
+    assert res.status_code == 403
+    assert client.get(f"/api/jobs/{job['id']}").json()["status"] == "queued"
+
+
+def test_same_origin_post_and_requests_without_origin_pass(client):
+    job = client.post("/api/jobs", json={"url": URL}, headers={"Origin": BASE}).json()
+    assert client.post(f"/api/jobs/{job['id']}/cancel").status_code == 200
+
+
+def test_dev_server_proxy_origin_passes(client):
+    # The Astro dev server forwards /api with its own Host and Origin, localhost:4321.
+    dev = {"Host": "localhost:4321", "Origin": "http://localhost:4321"}
+    assert client.post("/api/jobs", json={"url": URL}, headers=dev).status_code == 201
+
+
+def test_unknown_host_is_refused_on_loopback(client):
+    # A DNS-rebinding page reaches 127.0.0.1 under its own name.
+    assert client.get("/api/jobs", headers={"Host": "evil.example:8000"}).status_code == 400
+
+
+def test_any_host_is_accepted_when_bound_to_all_interfaces(tmp_path):
+    settings = Settings(tmp_path / "s.db", "http://ollama.test", "m:1", 16384, "English")
+    app = create_app(settings, start_worker=False, host="0.0.0.0")
+    with TestClient(app, base_url="http://192.168.1.20:8000") as c:
+        assert c.get("/api/jobs").status_code == 200
+        res = c.post("/api/jobs", json={"url": URL}, headers={"Origin": "https://evil.example"})
+        assert res.status_code == 403

@@ -59,13 +59,20 @@ def _serve(store: Store, args) -> int:
     import uvicorn
 
     from summa import web
+    from summa.app import LOOPBACK, create_app
 
     try:
         web.build()
     except subprocess.CalledProcessError:
         print("Building the web UI failed. See the npm output above.", file=sys.stderr)
         return 1
-    uvicorn.run("summa.app:create_app", factory=True, host=args.host, port=args.port)
+    if args.host not in LOOPBACK:
+        print(
+            f"Warning: serving on {args.host} with no authentication. Anyone who can reach "
+            "this port can read and change your jobs.",
+            file=sys.stderr,
+        )
+    uvicorn.run(create_app(host=args.host), host=args.host, port=args.port)
     return 0
 
 

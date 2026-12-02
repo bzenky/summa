@@ -1,3 +1,4 @@
+import logging
 import re
 from http.cookiejar import MozillaCookieJar
 from dataclasses import dataclass
@@ -14,6 +15,8 @@ from youtube_transcript_api import (
 )
 
 _ID = re.compile(r"[A-Za-z0-9_-]{11}")
+log = logging.getLogger(__name__)
+
 _HOSTS = {"youtube.com", "www.youtube.com", "m.youtube.com", "music.youtube.com"}
 _PATH_PREFIXES = ("shorts", "embed", "live")
 
@@ -136,7 +139,10 @@ def fetch_metadata(video_id: str, cookies: Path | None = None) -> Metadata:
             info = ydl.extract_info(f"https://www.youtube.com/watch?v={video_id}", download=False)
         duration = info.get("duration")
         return Metadata(info.get("title"), int(duration) if duration is not None else None)
-    except Exception:
+    except Exception as e:
+        # The job can still be summarized without a title, but say why it is missing:
+        # expired cookies and yt-dlp breakage both land here.
+        log.warning("Could not fetch metadata for %s: %s", video_id, e)
         return Metadata(None, None)
 
 

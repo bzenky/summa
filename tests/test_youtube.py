@@ -1,5 +1,6 @@
 import pytest
 
+from summa import youtube
 from summa.youtube import parse_video_id
 
 VID = "jNQXAC9IVRw"
@@ -85,3 +86,22 @@ def test_without_a_known_summary_language_the_old_order_holds(language):
     assert choose_track([first, track("pt")], language) is first
     assert choose_track([first, manual], language) is manual
     assert choose_track([], language) is None
+
+
+def test_metadata_failure_is_logged_and_leaves_title_unknown(monkeypatch, caplog):
+    import yt_dlp
+
+    class Broken:
+        def __init__(self, opts):
+            pass
+
+        def __enter__(self):
+            raise yt_dlp.utils.DownloadError("Sign in to confirm you're not a bot")
+
+        def __exit__(self, *exc):
+            return False
+
+    monkeypatch.setattr(yt_dlp, "YoutubeDL", Broken)
+    assert youtube.fetch_metadata(VID) == youtube.Metadata(None, None)
+    assert VID in caplog.text
+    assert "not a bot" in caplog.text
