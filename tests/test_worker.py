@@ -306,12 +306,15 @@ def test_failed_metadata_lookup_keeps_the_title_already_stored(store, settings, 
 def test_cookies_setting_reaches_every_youtube_call(store, settings, monkeypatch, tmp_path):
     cookies = tmp_path / "cookies.txt"
     settings = dataclasses.replace(settings, cookies=cookies)
-    seen = []
+    seen, langs = [], []
     monkeypatch.setattr(worker.youtube, "fetch_metadata", lambda vid, c: seen.append(c) or Metadata("t", 1))
-    monkeypatch.setattr(worker.youtube, "fetch_transcript", lambda vid, c: seen.append(c) or [Segment(0, "hi")])
+    monkeypatch.setattr(
+        worker.youtube, "fetch_transcript", lambda vid, c, lang: seen.append(c) or langs.append(lang) or [Segment(0, "hi")]
+    )
     monkeypatch.setattr(worker, "transcribe_audio", lambda vid, m, p, c: seen.append(c) or [Segment(0, "x")])
     monkeypatch.setattr(worker, "summarize", lambda *a, **k: Summary([], "s"))
     worker.process(claimed(store), store, settings, client=None)
     job = store.requeue(store.list_jobs()[0].id, source=Source.AUDIO)
     worker.process(store.claim_next(), store, settings, client=None)
     assert seen == [cookies] * 4
+    assert langs == [EN]

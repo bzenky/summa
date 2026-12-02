@@ -79,13 +79,43 @@ def _ydl_opts(cookies: Path | None, **opts) -> dict:
     return base | opts
 
 
-def fetch_transcript(video_id: str, cookies: Path | None = None) -> list[Segment]:
+# Summary languages offered in the web UI, by the caption language code they match.
+_CAPTION_CODES = {
+    "English": "en",
+    "Brazilian Portuguese": "pt",
+    "European Portuguese": "pt",
+    "Spanish": "es",
+    "French": "fr",
+    "German": "de",
+    "Italian": "it",
+    "Japanese": "ja",
+    "Korean": "ko",
+    "Simplified Chinese": "zh",
+}
+
+
+def choose_track(transcripts: list, language: str | None):
+    """Pick the caption track to summarize, or None when there is none.
+
+    A video can carry tracks for YouTube's dubbed audio, which are worse input than the
+    speaker's own words but look the same. So a track in the summary language wins, since
+    it needs no translation either; otherwise creator captions beat auto-generated ones.
+    """
+    code = _CAPTION_CODES.get(language or "")
+    in_language = [t for t in transcripts if t.language_code.split("-")[0] == code]
+    for group in (in_language, transcripts):
+        ranked = sorted(group, key=lambda t: t.is_generated)
+        if ranked:
+            return ranked[0]
+    return None
+
+
+def fetch_transcript(
+    video_id: str, cookies: Path | None = None, language: str | None = None
+) -> list[Segment]:
     api = YouTubeTranscriptApi(http_client=_session(cookies))
     try:
-        transcripts = list(api.list(video_id))
-        manual = [t for t in transcripts if not t.is_generated]
-        generated = [t for t in transcripts if t.is_generated]
-        chosen = (manual or generated or [None])[0]
+        chosen = choose_track(list(api.list(video_id)), language)
         if chosen is None:
             raise NoCaptions(video_id)
         snippets = chosen.fetch().snippets

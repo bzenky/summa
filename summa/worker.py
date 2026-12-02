@@ -58,7 +58,7 @@ def _transcript(
 ) -> list[youtube.Segment]:
     if job.source is Source.CAPTIONS:
         progress("Fetching captions")
-        return youtube.fetch_transcript(job.video_id, settings.cookies)
+        return youtube.fetch_transcript(job.video_id, settings.cookies, settings.language)
     if cached := store.transcript(job.id):
         return cached
     segments = transcribe_audio(job.video_id, settings.whisper_model, progress, settings.cookies)
