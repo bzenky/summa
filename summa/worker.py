@@ -33,7 +33,7 @@ def process(job: Job, store: Store, settings: Settings, client: httpx.Client) ->
             store.finish(job.id, summary, job.model or settings.model)
             return
         progress("Fetching video info")
-        meta = youtube.fetch_metadata(job.video_id)
+        meta = youtube.fetch_metadata(job.video_id, settings.cookies)
         store.set_metadata(job.id, meta)
         segments = _transcript(job, store, settings, progress)
         summary = summarize(
@@ -58,10 +58,10 @@ def _transcript(
 ) -> list[youtube.Segment]:
     if job.source is Source.CAPTIONS:
         progress("Fetching captions")
-        return youtube.fetch_transcript(job.video_id)
+        return youtube.fetch_transcript(job.video_id, settings.cookies)
     if cached := store.transcript(job.id):
         return cached
-    segments = transcribe_audio(job.video_id, settings.whisper_model, progress)
+    segments = transcribe_audio(job.video_id, settings.whisper_model, progress, settings.cookies)
     store.save_transcript(job.id, segments)
     return segments
 

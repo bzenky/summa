@@ -24,7 +24,7 @@ def settings(tmp_path):
 
 @pytest.fixture(autouse=True)
 def no_network(monkeypatch):
-    monkeypatch.setattr(worker.youtube, "fetch_metadata", lambda vid: Metadata("A title", 61))
+    monkeypatch.setattr(worker.youtube, "fetch_metadata", lambda vid, *_: Metadata("A title", 61))
 
 
 def claimed(store):
@@ -33,7 +33,7 @@ def claimed(store):
 
 
 def test_no_captions_ends_in_no_captions(store, settings, monkeypatch):
-    def boom(vid):
+    def boom(vid, *_):
         raise NoCaptions(vid)
 
     monkeypatch.setattr(worker.youtube, "fetch_transcript", boom)
@@ -46,7 +46,7 @@ def test_no_captions_ends_in_no_captions(store, settings, monkeypatch):
 
 def test_success_stores_summary(store, settings, monkeypatch):
     summary = Summary([Topic("t", "e", "00:00")], "s")
-    monkeypatch.setattr(worker.youtube, "fetch_transcript", lambda vid: [Segment(0, "hi")])
+    monkeypatch.setattr(worker.youtube, "fetch_transcript", lambda vid, *_: [Segment(0, "hi")])
     monkeypatch.setattr(worker, "summarize", lambda *a, **k: summary)
     job = claimed(store)
     worker.process(job, store, settings, client=None)
@@ -60,7 +60,7 @@ def test_other_errors_fail_the_job_with_message(store, settings, monkeypatch):
     def unavailable(*a, **k):
         raise OllamaUnavailable("Ollama not reachable at x")
 
-    monkeypatch.setattr(worker.youtube, "fetch_transcript", lambda vid: [Segment(0, "hi")])
+    monkeypatch.setattr(worker.youtube, "fetch_transcript", lambda vid, *_: [Segment(0, "hi")])
     monkeypatch.setattr(worker, "summarize", unavailable)
     job = claimed(store)
     worker.process(job, store, settings, client=None)
@@ -72,7 +72,7 @@ def test_other_errors_fail_the_job_with_message(store, settings, monkeypatch):
 def test_progress_is_written_in_order_and_cleared_on_finish(store, settings, monkeypatch):
     job = claimed(store)
     seen = []
-    monkeypatch.setattr(worker.youtube, "fetch_transcript", lambda vid: [Segment(0, "hi")])
+    monkeypatch.setattr(worker.youtube, "fetch_transcript", lambda vid, *_: [Segment(0, "hi")])
 
     def fake_summarize(segments, title, settings, client, on_progress, **_):
         seen.append(store.get(job.id).progress)
@@ -89,7 +89,7 @@ def test_progress_is_written_in_order_and_cleared_on_finish(store, settings, mon
 
 def test_progress_is_cleared_on_failure(store, settings, monkeypatch):
     job = claimed(store)
-    monkeypatch.setattr(worker.youtube, "fetch_transcript", lambda vid: [Segment(0, "hi")])
+    monkeypatch.setattr(worker.youtube, "fetch_transcript", lambda vid, *_: [Segment(0, "hi")])
 
     def boom(*a, **k):
         store.set_progress(job.id, "Summarizing")
@@ -108,7 +108,7 @@ def test_job_language_reaches_the_summarizer_and_is_stored(store, settings, monk
         seen.append(settings.language)
         return Summary([Topic("t", "e", "00:00")], "s")
 
-    monkeypatch.setattr(worker.youtube, "fetch_transcript", lambda vid: [Segment(0, "hi")])
+    monkeypatch.setattr(worker.youtube, "fetch_transcript", lambda vid, *_: [Segment(0, "hi")])
     monkeypatch.setattr(worker, "summarize", fake_summarize)
     store.enqueue(URL, requested or EN)
     job = store.claim_next()
@@ -128,12 +128,12 @@ def audio_job(store):
 def test_audio_job_transcribes_instead_of_fetching_captions(store, settings, monkeypatch):
     calls = []
 
-    def fake_transcribe(vid, model, on_progress):
+    def fake_transcribe(vid, model, on_progress, *_):
         calls.append((vid, model))
         on_progress("Transcribing audio 50%")
         return [Segment(0, "spoken")]
 
-    def no_captions(vid):
+    def no_captions(vid, *_):
         raise AssertionError("captions must not be fetched for an audio job")
 
     seen = []
@@ -164,7 +164,7 @@ def test_resummarizing_an_audio_job_reuses_the_saved_transcript(store, settings,
 
 
 def test_audio_with_no_speech_ends_in_no_captions(store, settings, monkeypatch):
-    def silent(vid, model, on_progress):
+    def silent(vid, model, on_progress, *_):
         raise NoCaptions(vid)
 
     monkeypatch.setattr(worker, "transcribe_audio", silent)
@@ -186,7 +186,7 @@ def test_cancel_during_summarizing_keeps_the_previous_summary(store, settings, m
         on_progress("Summarizing part 2 of 3")
         raise AssertionError("progress must stop a cancelled job")
 
-    monkeypatch.setattr(worker.youtube, "fetch_transcript", lambda vid: [Segment(0, "hi")])
+    monkeypatch.setattr(worker.youtube, "fetch_transcript", lambda vid, *_: [Segment(0, "hi")])
     monkeypatch.setattr(worker, "summarize", summarize_then_get_cancelled)
     worker.process(job, store, settings, client=None)
     done = store.get(job.id)
@@ -200,7 +200,7 @@ def test_cancel_during_the_last_call_discards_its_result(store, settings, monkey
         store.request_cancel(job.id)
         return Summary([], "new")
 
-    monkeypatch.setattr(worker.youtube, "fetch_transcript", lambda vid: [Segment(0, "hi")])
+    monkeypatch.setattr(worker.youtube, "fetch_transcript", lambda vid, *_: [Segment(0, "hi")])
     monkeypatch.setattr(worker, "summarize", finishes_after_cancel)
     worker.process(job, store, settings, client=None)
     done = store.get(job.id)
@@ -276,7 +276,7 @@ def test_retry_after_a_failed_merge_reuses_the_parts_already_summarized(store, s
         return httpx.Response(200, json={"message": {"content": json.dumps({"topics": topics, "summary": ["S."]})}})
 
     segments = [Segment(i * 40, "word " * 200) for i in range(20)]
-    monkeypatch.setattr(worker.youtube, "fetch_transcript", lambda vid: segments)
+    monkeypatch.setattr(worker.youtube, "fetch_transcript", lambda vid, *_: segments)
     client = httpx.Client(transport=httpx.MockTransport(handler))
 
     worker.process(claimed(store), store, settings, client)
@@ -290,3 +290,28 @@ def test_retry_after_a_failed_merge_reuses_the_parts_already_summarized(store, s
     assert calls.count("part") == first_parts
     assert calls[-1] == "merge"
     assert store.parts(job.id) == {}
+
+
+def test_failed_metadata_lookup_keeps_the_title_already_stored(store, settings, monkeypatch):
+    monkeypatch.setattr(worker.youtube, "fetch_transcript", lambda vid, *_: [Segment(0, "hi")])
+    monkeypatch.setattr(worker, "summarize", lambda *a, **k: Summary([], "s"))
+    job = claimed(store)
+    worker.process(job, store, settings, client=None)
+    monkeypatch.setattr(worker.youtube, "fetch_metadata", lambda vid, *_: Metadata(None, None))
+    worker.process(store.requeue(job.id), store, settings, client=None)
+    done = store.get(job.id)
+    assert (done.title, done.duration_s) == ("A title", 61)
+
+
+def test_cookies_setting_reaches_every_youtube_call(store, settings, monkeypatch, tmp_path):
+    cookies = tmp_path / "cookies.txt"
+    settings = dataclasses.replace(settings, cookies=cookies)
+    seen = []
+    monkeypatch.setattr(worker.youtube, "fetch_metadata", lambda vid, c: seen.append(c) or Metadata("t", 1))
+    monkeypatch.setattr(worker.youtube, "fetch_transcript", lambda vid, c: seen.append(c) or [Segment(0, "hi")])
+    monkeypatch.setattr(worker, "transcribe_audio", lambda vid, m, p, c: seen.append(c) or [Segment(0, "x")])
+    monkeypatch.setattr(worker, "summarize", lambda *a, **k: Summary([], "s"))
+    worker.process(claimed(store), store, settings, client=None)
+    job = store.requeue(store.list_jobs()[0].id, source=Source.AUDIO)
+    worker.process(store.claim_next(), store, settings, client=None)
+    assert seen == [cookies] * 4

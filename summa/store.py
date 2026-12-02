@@ -174,7 +174,8 @@ class Store:
     def set_metadata(self, job_id: int, meta: Metadata) -> None:
         with self._conn() as conn:
             conn.execute(
-                "UPDATE jobs SET title=?, duration_s=?, updated_at=? WHERE id=?",
+                "UPDATE jobs SET title=COALESCE(?, title), duration_s=COALESCE(?, duration_s), "
+                "updated_at=? WHERE id=?",
                 (meta.title, meta.duration_s, _now(), job_id),
             )
 

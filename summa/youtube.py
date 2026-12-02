@@ -1,8 +1,11 @@
 import re
+from http.cookiejar import MozillaCookieJar
 from dataclasses import dataclass
 from enum import StrEnum
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
+
+import requests
 
 from youtube_transcript_api import (
     NoTranscriptFound,
@@ -58,9 +61,28 @@ def parse_video_id(url_or_id: str) -> str:
     raise ValueError(f"Not a YouTube video URL or id: {url_or_id!r}")
 
 
-def fetch_transcript(video_id: str) -> list[Segment]:
+def _session(cookies: Path | None) -> requests.Session | None:
+    if cookies is None:
+        return None
+    jar = MozillaCookieJar(cookies)
+    jar.load(ignore_discard=True, ignore_expires=True)
+    session = requests.Session()
+    session.cookies.update(jar)
+    return session
+
+
+def _ydl_opts(cookies: Path | None, **opts) -> dict:
+    """yt-dlp options shared by every call: quiet, Node for YouTube's JS checks, and cookies."""
+    base = {"quiet": True, "no_warnings": True, "js_runtimes": {"node": {}}}
+    if cookies is not None:
+        base["cookiefile"] = str(cookies)
+    return base | opts
+
+
+def fetch_transcript(video_id: str, cookies: Path | None = None) -> list[Segment]:
+    api = YouTubeTranscriptApi(http_client=_session(cookies))
     try:
-        transcripts = list(YouTubeTranscriptApi().list(video_id))
+        transcripts = list(api.list(video_id))
         manual = [t for t in transcripts if not t.is_generated]
         generated = [t for t in transcripts if t.is_generated]
         chosen = (manual or generated or [None])[0]
@@ -75,10 +97,10 @@ def fetch_transcript(video_id: str) -> list[Segment]:
     return segments
 
 
-def fetch_metadata(video_id: str) -> Metadata:
+def fetch_metadata(video_id: str, cookies: Path | None = None) -> Metadata:
     import yt_dlp
 
-    opts = {"quiet": True, "skip_download": True, "no_warnings": True}
+    opts = _ydl_opts(cookies, skip_download=True)
     try:
         with yt_dlp.YoutubeDL(opts) as ydl:
             info = ydl.extract_info(f"https://www.youtube.com/watch?v={video_id}", download=False)
@@ -88,15 +110,10 @@ def fetch_metadata(video_id: str) -> Metadata:
         return Metadata(None, None)
 
 
-def download_audio(video_id: str, directory: Path) -> Path:
+def download_audio(video_id: str, directory: Path, cookies: Path | None = None) -> Path:
     import yt_dlp
 
-    opts = {
-        "quiet": True,
-        "no_warnings": True,
-        "format": "bestaudio/best",
-        "outtmpl": str(directory / "%(id)s.%(ext)s"),
-    }
+    opts = _ydl_opts(cookies, format="bestaudio/best", outtmpl=str(directory / "%(id)s.%(ext)s"))
     with yt_dlp.YoutubeDL(opts) as ydl:
         info = ydl.extract_info(f"https://www.youtube.com/watch?v={video_id}")
         return Path(ydl.prepare_filename(info))

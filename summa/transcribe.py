@@ -7,13 +7,13 @@ from summa.youtube import Segment
 
 
 def transcribe_audio(
-    video_id: str, model_name: str, on_progress: Callable[[str], None]
+    video_id: str, model_name: str, on_progress: Callable[[str], None], cookies: Path | None = None
 ) -> list[Segment]:
     from faster_whisper import WhisperModel
 
     with tempfile.TemporaryDirectory(prefix="summa-") as tmp:
         on_progress("Downloading audio")
-        audio = youtube.download_audio(video_id, Path(tmp))
+        audio = youtube.download_audio(video_id, Path(tmp), cookies)
         on_progress("Loading speech model")
         model = WhisperModel(model_name, device="cpu", compute_type="int8")
         pieces, info = model.transcribe(str(audio), vad_filter=True)

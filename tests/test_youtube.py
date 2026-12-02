@@ -41,3 +41,16 @@ def test_parse_video_id_accepts(url):
 def test_parse_video_id_rejects(junk):
     with pytest.raises(ValueError):
         parse_video_id(junk)
+
+
+def test_cookies_file_is_loaded_into_the_transcript_session(tmp_path):
+    from summa.youtube import _session
+
+    path = tmp_path / "cookies.txt"
+    path.write_text(
+        "# Netscape HTTP Cookie File\n"
+        ".youtube.com\tTRUE\t/\tTRUE\t2000000000\tSID\tabc\n"
+    )
+    session = _session(path)
+    assert session.cookies.get("SID", domain=".youtube.com") == "abc"
+    assert _session(None) is None

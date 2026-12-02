@@ -13,6 +13,7 @@ class Settings:
     num_gpu: int | None = None
     whisper_model: str = "small"
     ollama_timeout_s: int = 600
+    cookies: Path | None = None
 
     @classmethod
     def from_env(cls) -> "Settings":
@@ -26,4 +27,5 @@ class Settings:
             num_gpu=int(env["SUMMA_NUM_GPU"]) if env.get("SUMMA_NUM_GPU") else None,
             whisper_model=env.get("SUMMA_WHISPER_MODEL", "small"),
             ollama_timeout_s=int(env.get("SUMMA_OLLAMA_TIMEOUT", "600")),
+            cookies=Path(env["SUMMA_COOKIES"]).expanduser() if env.get("SUMMA_COOKIES") else None,
         )
