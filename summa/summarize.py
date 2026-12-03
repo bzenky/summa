@@ -45,6 +45,8 @@ class Summary:
     summary: str
     language: str | None = None
     source: Source = Source.CAPTIONS
+    # The language of the transcript it was made from, as a code like "pt" or "en-US".
+    video_language: str | None = None
 
     def to_json(self) -> str:
         return json.dumps(asdict(self))
@@ -58,7 +60,9 @@ class Summary:
                 for t in data["topics"]
             ]
             source = Source(data.get("source", Source.CAPTIONS))
-            return cls(topics, str(data["summary"]), data.get("language"), source)
+            return cls(
+                topics, str(data["summary"]), data.get("language"), source, data.get("video_language")
+            )
         except (ValueError, KeyError, TypeError) as e:
             raise SummaryError(f"Model returned an unusable summary: {e}") from e
 

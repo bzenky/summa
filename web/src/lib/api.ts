@@ -15,6 +15,7 @@ export interface Summary {
   summary: string;
   language: string | null;
   source: Source;
+  video_language: string | null;
 }
 
 export interface Job {

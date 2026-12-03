@@ -3,12 +3,12 @@ from pathlib import Path
 from collections.abc import Callable
 
 from summa import youtube
-from summa.youtube import Segment
+from summa.youtube import Segment, Source, Transcript
 
 
 def transcribe_audio(
     video_id: str, model_name: str, on_progress: Callable[[str], None], cookies: Path | None = None
-) -> list[Segment]:
+) -> Transcript:
     from faster_whisper import WhisperModel
 
     with tempfile.TemporaryDirectory(prefix="summa-") as tmp:
@@ -28,4 +28,4 @@ def transcribe_audio(
                 on_progress(f"Transcribing audio {min(percent, 100)}%")
     if not segments:
         raise youtube.NoCaptions(video_id)
-    return segments
+    return Transcript(Source.AUDIO, segments, info.language)

@@ -58,9 +58,7 @@ def test_cookies_file_is_loaded_into_the_transcript_session(tmp_path):
 
 
 def track(code, generated=True):
-    from types import SimpleNamespace
-
-    return SimpleNamespace(language_code=code, is_generated=generated)
+    return youtube.Track(code, generated)
 
 
 def test_a_track_in_the_summary_language_beats_the_first_track():

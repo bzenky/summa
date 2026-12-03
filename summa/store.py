@@ -7,7 +7,7 @@ from enum import StrEnum
 from pathlib import Path
 
 from summa.summarize import Summary
-from summa.youtube import Metadata, Segment, Source, parse_video_id
+from summa.youtube import Metadata, Source, Transcript, parse_video_id
 
 
 class Status(StrEnum):
@@ -112,6 +112,15 @@ class Store:
                 conn.execute(
                     "ALTER TABLE jobs ADD COLUMN cancel_requested INTEGER NOT NULL DEFAULT 0"
                 )
+            # transcript_json used to hold one Whisper transcript as [[start, text], ...].
+            # It now holds a transcript per source, so wrap those as the audio one.
+            conn.execute(
+                "UPDATE jobs SET transcript_json=json_object('audio', json_object("
+                "'source', 'audio', 'language', NULL, 'segments', "
+                "(SELECT json_group_array(json_object('start', s.value->>0, 'text', s.value->>1)) "
+                "FROM json_each(transcript_json) AS s))) "
+                "WHERE json_type(transcript_json)='array'"
+            )
 
     @contextmanager
     def _conn(self):
@@ -275,17 +284,20 @@ class Store:
                 job_id,
             )
 
-    def transcript(self, job_id: int) -> list[Segment] | None:
+    def transcript(self, job_id: int, source: Source) -> Transcript | None:
         with self._conn() as conn:
-            row = conn.execute("SELECT transcript_json FROM jobs WHERE id=?", (job_id,)).fetchone()
-        if not row or not row["transcript_json"]:
-            return None
-        return [Segment(start, text) for start, text in json.loads(row["transcript_json"])]
+            row = conn.execute(
+                "SELECT transcript_json->? AS raw FROM jobs WHERE id=?", (f"$.{source}", job_id)
+            ).fetchone()
+        return Transcript.from_json(row["raw"]) if row and row["raw"] else None
 
-    def save_transcript(self, job_id: int, segments: list[Segment]) -> None:
-        raw = json.dumps([[s.start, s.text] for s in segments], ensure_ascii=False)
+    def save_transcript(self, job_id: int, transcript: Transcript) -> None:
         with self._conn() as conn:
-            conn.execute("UPDATE jobs SET transcript_json=? WHERE id=?", (raw, job_id))
+            conn.execute(
+                "UPDATE jobs SET transcript_json="
+                "json_set(COALESCE(transcript_json, '{}'), ?, json(?)) WHERE id=?",
+                (f"$.{transcript.source}", transcript.to_json(), job_id),
+            )
 
     def parts(self, job_id: int) -> dict[str, Summary]:
         """Parts that a failed or interrupted run already summarized, by request key."""

@@ -13,7 +13,7 @@
 - A background queue (SQLite) that survives restarts, with live progress.
 - A web UI with searchable history, and a CLI over the same database.
 - A header badge shows the model and whether Ollama is running and has it pulled.
-- Re-summarize a video after changing the model, prompts or language.
+- Re-summarize a video after changing the model, prompts or language. summa keeps each video's captions and audio transcript, so a re-summarize reads them from disk instead of YouTube, unless the new language has its own caption track.
 - Translate a summary into another language without re-reading the video. Topics and timestamps stay the same.
 - Cancel a video while it waits or runs. A cancelled re-summarize keeps the previous summary.
 - No captions? Transcribe the audio on your CPU with [faster-whisper](https://github.com/SYSTRAN/faster-whisper). The first run downloads the speech model.

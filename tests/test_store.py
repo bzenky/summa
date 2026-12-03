@@ -1,10 +1,11 @@
 import sqlite3
+from contextlib import closing
 
 import pytest
 
 from summa.store import Source, Status, Store
 from summa.summarize import Summary, Topic
-from summa.youtube import Segment
+from summa.youtube import Segment, Track, Transcript
 
 A = "https://youtu.be/aaaaaaaaaaa"
 B = "https://youtu.be/bbbbbbbbbbb"
@@ -241,12 +242,36 @@ def test_requeue_with_audio_switches_the_source_and_later_requeues_keep_it(store
     assert store.requeue(job.id, PT).source is Source.AUDIO
 
 
-def test_saved_transcript_reads_back(store):
+def test_saved_transcripts_read_back_per_source(store):
     job = store.enqueue(A, EN)
-    assert store.transcript(job.id) is None
-    segments = [Segment(0.0, "olá"), Segment(4.5, "mundo")]
-    store.save_transcript(job.id, segments)
-    assert store.transcript(job.id) == segments
+    assert store.transcript(job.id, Source.CAPTIONS) is None
+    track = Track("pt-BR", False)
+    captions = Transcript(
+        Source.CAPTIONS, [Segment(0.0, "olá"), Segment(4.5, "mundo")], "pt-BR", track, (track,)
+    )
+    audio = Transcript(Source.AUDIO, [Segment(0.5, "olá mundo")], "pt")
+    store.save_transcript(job.id, captions)
+    store.save_transcript(job.id, audio)
+    assert store.transcript(job.id, Source.CAPTIONS) == captions
+    assert store.transcript(job.id, Source.AUDIO) == audio
+
+
+def test_opening_an_old_database_keeps_its_whisper_transcripts(tmp_path):
+    path = tmp_path / "old.db"
+    Store(path)
+    with closing(sqlite3.connect(path)) as conn, conn:
+        conn.execute(
+            "INSERT INTO jobs(video_id, url, status, transcript_json) "
+            "VALUES('aaaaaaaaaaa', 'u', 'done', ?)",
+            ('[[0.0, "olá"], [4.5, "mundo"]]',),
+        )
+    store = Store(path)
+    Store(path)
+    job = store.list_jobs()[0]
+    assert store.transcript(job.id, Source.AUDIO) == Transcript(
+        Source.AUDIO, [Segment(0.0, "olá"), Segment(4.5, "mundo")], None
+    )
+    assert store.transcript(job.id, Source.CAPTIONS) is None
 
 
 def test_enqueue_with_audio_sets_the_source(store):

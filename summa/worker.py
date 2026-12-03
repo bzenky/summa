@@ -32,18 +32,23 @@ def process(job: Job, store: Store, settings: Settings, client: httpx.Client) ->
                 raise Cancelled
             store.finish(job.id, summary, job.model or settings.model)
             return
-        progress("Fetching video info")
-        meta = youtube.fetch_metadata(job.video_id, settings.cookies)
-        store.set_metadata(job.id, meta)
-        segments = _transcript(job, store, settings, progress)
+        title = job.title
+        if title is None or job.duration_s is None:
+            progress("Fetching video info")
+            meta = youtube.fetch_metadata(job.video_id, settings.cookies)
+            store.set_metadata(job.id, meta)
+            title = meta.title or title
+        transcript = _transcript(job, store, settings, progress)
         summary = summarize(
-            segments, meta.title, settings, client, progress,
+            transcript.segments, title, settings, client, progress,
             saved_parts=store.parts(job.id),
             on_part=lambda key, part: store.save_part(job.id, key, part),
         )
         if store.cancel_requested(job.id):
             raise Cancelled
-        summary = dataclasses.replace(summary, language=language, source=job.source)
+        summary = dataclasses.replace(
+            summary, language=language, source=job.source, video_language=transcript.language
+        )
         store.finish(job.id, summary, settings.model)
     except Cancelled:
         store.mark_cancelled(job.id)
@@ -55,15 +60,20 @@ def process(job: Job, store: Store, settings: Settings, client: httpx.Client) ->
 
 def _transcript(
     job: Job, store: Store, settings: Settings, progress: Callable[[str], None]
-) -> list[youtube.Segment]:
-    if job.source is Source.CAPTIONS:
+) -> youtube.Transcript:
+    saved = store.transcript(job.id, job.source)
+    if job.source is Source.AUDIO:
+        if saved:
+            return saved
+        transcript = transcribe_audio(job.video_id, settings.whisper_model, progress, settings.cookies)
+    else:
+        # Reuse the saved captions unless the new summary language picks another track.
+        if saved and youtube.choose_track(saved.tracks, settings.language) == saved.track:
+            return saved
         progress("Fetching captions")
-        return youtube.fetch_transcript(job.video_id, settings.cookies, settings.language)
-    if cached := store.transcript(job.id):
-        return cached
-    segments = transcribe_audio(job.video_id, settings.whisper_model, progress, settings.cookies)
-    store.save_transcript(job.id, segments)
-    return segments
+        transcript = youtube.fetch_transcript(job.video_id, settings.cookies, settings.language)
+    store.save_transcript(job.id, transcript)
+    return transcript
 
 
 class Worker:

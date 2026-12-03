@@ -1,7 +1,9 @@
+import json
 import logging
 import re
 from http.cookiejar import MozillaCookieJar
-from dataclasses import dataclass
+from collections.abc import Sequence
+from dataclasses import asdict, dataclass
 from enum import StrEnum
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
@@ -53,6 +55,40 @@ _BOT_CHECK = "not a bot"
 class Segment:
     start: float
     text: str
+
+
+@dataclass(frozen=True)
+class Track:
+    """A caption track: its language code and whether YouTube generated it."""
+
+    language: str
+    generated: bool
+
+
+@dataclass(frozen=True)
+class Transcript:
+    source: Source
+    segments: list[Segment]
+    # The caption track's language code, or the language Whisper heard.
+    language: str | None
+    # Captions only: the track read, and every track the video offered when it was read.
+    # choose_track over `tracks` says whether a new summary language needs another track.
+    track: Track | None = None
+    tracks: tuple[Track, ...] = ()
+
+    def to_json(self) -> str:
+        return json.dumps(asdict(self), ensure_ascii=False)
+
+    @classmethod
+    def from_json(cls, raw: str) -> "Transcript":
+        data = json.loads(raw)
+        return cls(
+            Source(data["source"]),
+            [Segment(**s) for s in data["segments"]],
+            data.get("language"),
+            Track(**data["track"]) if data.get("track") else None,
+            tuple(Track(**t) for t in data.get("tracks", ())),
+        )
 
 
 @dataclass(frozen=True)
@@ -116,7 +152,7 @@ _CAPTION_CODES = {
 }
 
 
-def choose_track(transcripts: list, language: str | None):
+def choose_track(tracks: Sequence[Track], language: str | None) -> Track | None:
     """Pick the caption track to summarize, or None when there is none.
 
     A video can carry tracks for YouTube's dubbed audio, which are worse input than the
@@ -124,9 +160,9 @@ def choose_track(transcripts: list, language: str | None):
     it needs no translation either; otherwise creator captions beat auto-generated ones.
     """
     code = _CAPTION_CODES.get(language or "")
-    in_language = [t for t in transcripts if t.language_code.split("-")[0] == code]
-    for group in (in_language, transcripts):
-        ranked = sorted(group, key=lambda t: t.is_generated)
+    in_language = [t for t in tracks if t.language.split("-")[0] == code]
+    for group in (in_language, tracks):
+        ranked = sorted(group, key=lambda t: t.generated)
         if ranked:
             return ranked[0]
     return None
@@ -134,13 +170,15 @@ def choose_track(transcripts: list, language: str | None):
 
 def fetch_transcript(
     video_id: str, cookies: Path | None = None, language: str | None = None
-) -> list[Segment]:
+) -> Transcript:
     api = YouTubeTranscriptApi(http_client=_session(cookies))
     try:
-        chosen = choose_track(list(api.list(video_id)), language)
+        listed = list(api.list(video_id))
+        tracks = tuple(Track(t.language_code, t.is_generated) for t in listed)
+        chosen = choose_track(tracks, language)
         if chosen is None:
             raise NoCaptions(video_id)
-        snippets = chosen.fetch().snippets
+        snippets = listed[tracks.index(chosen)].fetch().snippets
     except (TranscriptsDisabled, NoTranscriptFound) as e:
         raise NoCaptions(video_id) from e
     except RequestBlocked as e:
@@ -148,7 +186,7 @@ def fetch_transcript(
     segments = [Segment(s.start, s.text) for s in snippets if s.text.strip()]
     if not segments:
         raise NoCaptions(video_id)
-    return segments
+    return Transcript(Source.CAPTIONS, segments, chosen.language, chosen, tracks)
 
 
 def fetch_metadata(video_id: str, cookies: Path | None = None) -> Metadata:
