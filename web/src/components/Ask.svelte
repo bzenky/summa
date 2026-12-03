@@ -107,6 +107,8 @@
     display: flex;
     gap: 0.5rem;
     max-width: 42rem;
+    /* The panel scrolls, so without room above it clips the input's focus ring. */
+    margin-top: 0.3rem;
   }
 
   form input {
