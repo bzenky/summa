@@ -5,6 +5,7 @@
   import { copyMarkdown, copyRich } from '../lib/export';
   import { isActiveStatus, startPolling, type Poller } from '../lib/poll';
   import { AUTO_LANGUAGE, languageLabel } from '../lib/languages';
+  import Ask from './Ask.svelte';
   import LanguageSelect from './LanguageSelect.svelte';
   import Player from './Player.svelte';
   import Progress from './Progress.svelte';
@@ -23,6 +24,9 @@
   let copiedTimer: ReturnType<typeof setTimeout> | undefined;
   let poller: Poller | undefined;
   let editing = $state(false);
+  let tab = $state<'summary' | 'ask'>('summary');
+  // Mounted on first open and kept, so an answer still arrives after switching back.
+  let askOpened = $state(false);
   let topicsScroller = $state<HTMLDivElement>();
   let topicItems = $state<HTMLLIElement[]>([]);
   // When the reader scrolls the topics by hand, stop following the video for a while.
@@ -116,6 +120,17 @@
     }
     clearTimeout(copiedTimer);
     copiedTimer = setTimeout(() => (copied = null), 2000);
+  }
+
+  function show(next: 'summary' | 'ask') {
+    tab = next;
+    askOpened ||= next === 'ask';
+  }
+
+  function tabKeys(event: KeyboardEvent) {
+    if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+    show(tab === 'summary' ? 'ask' : 'summary');
+    document.getElementById(`tab-${tab}`)?.focus();
   }
 
   const requeue = (changes?: Requeue) =>
@@ -270,15 +285,32 @@
     <section class="panel read" aria-label="Summary">
       {#if job.summary}
         <div class="summary-head">
-          <h2>Summary</h2>
-          <div class="copy" role="group" aria-label="Copy summary">
-            <button type="button" onclick={() => copy('rich')}>
-              {copied === 'rich' ? 'Copied' : 'Copy'}
-            </button>
-            <button type="button" onclick={() => copy('markdown')}>
-              {copied === 'markdown' ? 'Copied' : 'Copy as Markdown'}
-            </button>
+          <div class="tabs" role="tablist" aria-label="Summary or questions">
+            {#each [['summary', 'Summary'], ['ask', 'Ask']] as const as [id, label]}
+              <button
+                type="button"
+                role="tab"
+                id="tab-{id}"
+                aria-selected={tab === id}
+                aria-controls="panel-{id}"
+                tabindex={tab === id ? 0 : -1}
+                onclick={() => show(id)}
+                onkeydown={tabKeys}
+              >
+                {label}
+              </button>
+            {/each}
           </div>
+          {#if tab === 'summary'}
+            <div class="copy" role="group" aria-label="Copy summary">
+              <button type="button" onclick={() => copy('rich')}>
+                {copied === 'rich' ? 'Copied' : 'Copy'}
+              </button>
+              <button type="button" onclick={() => copy('markdown')}>
+                {copied === 'markdown' ? 'Copied' : 'Copy as Markdown'}
+              </button>
+            </div>
+          {/if}
           <span class="sr-only" role="status">
             {copied === 'failed' ? 'Could not copy' : copied ? 'Copied to the clipboard' : ''}
           </span>
@@ -286,42 +318,49 @@
       {/if}
 
       <div class="scroll">
-        {#if active}
-          <div class="banner">
-            <Progress {job} onchange={() => poller?.refresh()} />
-            {#if job.summary}
+        <div id="panel-summary" role="tabpanel" aria-labelledby="tab-summary" hidden={tab !== 'summary'}>
+          {#if active}
+            <div class="banner">
+              <Progress {job} onchange={() => poller?.refresh()} />
+              {#if job.summary}
+                <p class="muted">
+                  {job.task === 'translate' ? 'Translating' : 'Re-summarizing'}. Showing the previous summary.
+                </p>
+              {/if}
+            </div>
+          {/if}
+
+          {#if job.status === 'no_captions' && job.source === 'audio'}
+            <p class="notice">No speech was found in the audio, so there is nothing to summarize.</p>
+          {:else if job.status === 'no_captions'}
+            <div class="notice">
+              <p>This video has no captions on YouTube.</p>
               <p class="muted">
-                {job.task === 'translate' ? 'Translating' : 'Re-summarizing'}. Showing the previous summary.
+                summa can download the audio and transcribe it on this computer. This takes a few
+                minutes per hour of video, and the transcript is less accurate than real captions.
               </p>
-            {/if}
-          </div>
-        {/if}
+              <button type="button" onclick={() => requeue({ source: 'audio' })} disabled={busy}>
+                Transcribe audio
+              </button>
+            </div>
+          {:else if job.status === 'failed'}
+            <div class="notice failed" role="alert">
+              <p class="error">{job.error}</p>
+              <button type="button" onclick={() => requeue()} disabled={busy}>Retry</button>
+            </div>
+          {/if}
 
-        {#if job.status === 'no_captions' && job.source === 'audio'}
-          <p class="notice">No speech was found in the audio, so there is nothing to summarize.</p>
-        {:else if job.status === 'no_captions'}
-          <div class="notice">
-            <p>This video has no captions on YouTube.</p>
-            <p class="muted">
-              summa can download the audio and transcribe it on this computer. This takes a few
-              minutes per hour of video, and the transcript is less accurate than real captions.
-            </p>
-            <button type="button" onclick={() => requeue({ source: 'audio' })} disabled={busy}>
-              Transcribe audio
-            </button>
+          {#if job.summary}
+            {#if copied === 'failed'}<p class="error">Could not copy. The browser blocked clipboard access.</p>{/if}
+            {#each job.summary.summary.split(/\n{2,}/) as paragraph}
+              <p class="paragraph">{paragraph}</p>
+            {/each}
+          {/if}
+        </div>
+        {#if askOpened && job.summary}
+          <div id="panel-ask" role="tabpanel" aria-labelledby="tab-ask" hidden={tab !== 'ask'}>
+            <Ask jobId={job.id} onseek={(seconds) => player?.seek(seconds)} />
           </div>
-        {:else if job.status === 'failed'}
-          <div class="notice failed" role="alert">
-            <p class="error">{job.error}</p>
-            <button type="button" onclick={() => requeue()} disabled={busy}>Retry</button>
-          </div>
-        {/if}
-
-        {#if job.summary}
-          {#if copied === 'failed'}<p class="error">Could not copy. The browser blocked clipboard access.</p>{/if}
-          {#each job.summary.summary.split(/\n{2,}/) as paragraph}
-            <p class="paragraph">{paragraph}</p>
-          {/each}
         {/if}
       </div>
     </section>
@@ -371,9 +410,31 @@
     margin-bottom: 0.75rem;
   }
 
-  .summary-head h2 {
-    margin: 0;
+  .tabs {
+    display: flex;
+    gap: 1.25rem;
     margin-right: auto;
+  }
+
+  .tabs button {
+    padding: 0.15rem 0;
+    border: none;
+    border-bottom: 2px solid transparent;
+    border-radius: 0;
+    background: none;
+    font-size: 1.1rem;
+    font-weight: 700;
+    color: var(--muted);
+  }
+
+  .tabs button:hover:not(:disabled) {
+    background: none;
+    color: var(--text);
+  }
+
+  .tabs button[aria-selected='true'] {
+    color: var(--text);
+    border-bottom-color: var(--accent);
   }
 
   .copy {

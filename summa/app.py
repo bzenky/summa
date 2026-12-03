@@ -1,3 +1,4 @@
+import dataclasses
 from contextlib import asynccontextmanager
 from dataclasses import asdict
 from typing import Annotated
@@ -9,11 +10,22 @@ from fastapi.responses import HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, StringConstraints
 
+from summa import youtube
 from summa.config import Settings
 from summa.store import Job, Source, Status, Store, Task
-from summa.summarize import AUTO_LANGUAGE, new_client, ollama_state
+from summa.summarize import (
+    AUTO_LANGUAGE,
+    MAX_QUESTION_CHARS,
+    OllamaUnavailable,
+    SummaryError,
+    TooLongToAsk,
+    answer,
+    fits_to_ask,
+    new_client,
+    ollama_state,
+)
 from summa.web import WEB
-from summa.worker import Worker
+from summa.worker import Worker, load_transcript
 
 DIST = WEB / "dist"
 
@@ -41,6 +53,18 @@ class Requeue(BaseModel):
     language: Language | None = None
     source: Source | None = None
     translate: bool = False
+
+
+class Ask(BaseModel):
+    question: Annotated[
+        str, StringConstraints(strip_whitespace=True, min_length=1, max_length=MAX_QUESTION_CHARS)
+    ]
+
+
+TOO_LONG = (
+    "This video is too long to ask about yet. Its transcript does not fit the "
+    "model's context, and asking in parts is not built."
+)
 
 
 def _json(job: Job) -> dict:
@@ -135,6 +159,47 @@ def create_app(
             raise HTTPException(409, "Job is already queued or running")
         worker.wake()
         return _json(job)
+
+    @app.get("/api/jobs/{job_id}/questions")
+    def list_questions(job_id: int):
+        job = existing(job_id)
+        saved = job.summary and store.transcript(job.id, job.summary.source)
+        return {
+            "questions": [asdict(q) for q in store.questions(job.id)],
+            # Unknown until the transcript is saved; captions jobs from older versions lack it.
+            "fits": fits_to_ask(saved.segments, settings) if saved else None,
+        }
+
+    @app.post("/api/jobs/{job_id}/questions", status_code=201)
+    def ask(job_id: int, body: Ask):
+        job = existing(job_id)
+        if job.summary is None:
+            raise HTTPException(409, "Summarize the video before asking about it")
+        # Answer from the transcript the summary was made from. Captions saved before
+        # summa kept them are fetched once; a missing audio transcript would mean
+        # transcribing for minutes inside this request, so that is refused.
+        source = job.summary.source
+        if source is Source.AUDIO and store.transcript(job.id, source) is None:
+            raise HTTPException(409, "Re-summarize the video before asking about it")
+        job_settings = dataclasses.replace(settings, language=job.language or settings.language)
+        try:
+            transcript = load_transcript(
+                dataclasses.replace(job, source=source), store, job_settings, lambda label: None
+            )
+            with new_client() as client:
+                reply = answer(body.question, transcript.segments, job.title, settings, client)
+        except TooLongToAsk:
+            raise HTTPException(422, TOO_LONG)
+        except youtube.NoCaptions:
+            raise HTTPException(502, "YouTube no longer has captions for this video")
+        except (youtube.YouTubeBlocked, OllamaUnavailable, SummaryError) as e:
+            raise HTTPException(502, str(e))
+        return asdict(store.add_question(job.id, body.question, reply, settings.model))
+
+    @app.delete("/api/jobs/{job_id}/questions/{question_id}", status_code=204)
+    def delete_question(job_id: int, question_id: int):
+        if not store.delete_question(job_id, question_id):
+            raise HTTPException(404, "No such question")
 
     @app.post("/api/jobs/{job_id}/cancel")
     def cancel_job(job_id: int):

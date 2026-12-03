@@ -5,7 +5,7 @@ from fastapi.testclient import TestClient
 from summa import app as app_module
 from summa.app import create_app
 from summa.config import Settings
-from summa.store import Store
+from summa.store import Source, Store
 from summa.summarize import Summary, Topic
 
 URL = "https://youtu.be/jNQXAC9IVRw"
@@ -248,3 +248,64 @@ def test_any_host_is_accepted_when_bound_to_all_interfaces(tmp_path):
         assert c.get("/api/jobs").status_code == 200
         res = c.post("/api/jobs", json={"url": URL}, headers={"Origin": "https://evil.example"})
         assert res.status_code == 403
+
+
+def ask_ready(client, tmp_path, monkeypatch, words=("hello",)):
+    from summa.youtube import Segment, Transcript
+
+    job_id = finish_job(client, tmp_path, lambda s, i: s.finish(i, Summary([], "s"), "m:1"))
+    Store(tmp_path / "summa.db").save_transcript(
+        job_id, Transcript(Source.CAPTIONS, [Segment(i * 30, w) for i, w in enumerate(words)], "en")
+    )
+    content = '{"answer": [{"start": "00:00", "text": "It says hello."}]}'
+    monkeypatch.setattr(
+        app_module, "new_client",
+        lambda: httpx.Client(transport=httpx.MockTransport(
+            lambda r: httpx.Response(200, json={"message": {"content": content}})
+        )),
+    )
+    return job_id
+
+
+def test_asked_questions_are_saved_newest_first(client, tmp_path, monkeypatch):
+    job_id = ask_ready(client, tmp_path, monkeypatch)
+    for q in ("first?", "second?"):
+        assert client.post(f"/api/jobs/{job_id}/questions", json={"question": q}).status_code == 201
+    listed = client.get(f"/api/jobs/{job_id}/questions").json()
+    assert listed["fits"] is True
+    assert [(q["question"], q["answer"], q["model"]) for q in listed["questions"]] == [
+        ("second?", "[00:00] It says hello.", "m:1"),
+        ("first?", "[00:00] It says hello.", "m:1"),
+    ]
+
+
+def test_deleting_a_question_or_its_video_removes_it(client, tmp_path, monkeypatch):
+    job_id = ask_ready(client, tmp_path, monkeypatch)
+    first = client.post(f"/api/jobs/{job_id}/questions", json={"question": "a?"}).json()
+    client.post(f"/api/jobs/{job_id}/questions", json={"question": "b?"})
+    assert client.delete(f"/api/jobs/{job_id + 1}/questions/{first['id']}").status_code == 404
+    assert client.delete(f"/api/jobs/{job_id}/questions/{first['id']}").status_code == 204
+    assert [q["question"] for q in client.get(f"/api/jobs/{job_id}/questions").json()["questions"]] == ["b?"]
+    client.delete(f"/api/jobs/{job_id}")
+    assert Store(tmp_path / "summa.db").questions(job_id) == []
+
+
+def test_asking_needs_a_summary_and_a_transcript_that_fits(client, tmp_path, monkeypatch):
+    queued = client.post("/api/jobs", json={"url": "https://youtu.be/aaaaaaaaaaa"}).json()
+    assert client.post(f"/api/jobs/{queued['id']}/questions", json={"question": "q"}).status_code == 409
+    assert client.get(f"/api/jobs/{queued['id']}/questions").json() == {"questions": [], "fits": None}
+    job_id = ask_ready(client, tmp_path, monkeypatch, words=["word " * 400] * 200)
+    assert client.get(f"/api/jobs/{job_id}/questions").json()["fits"] is False
+    too_long = client.post(f"/api/jobs/{job_id}/questions", json={"question": "q"})
+    assert too_long.status_code == 422 and "too long" in too_long.json()["detail"]
+    assert client.post(f"/api/jobs/{job_id}/questions", json={"question": "  "}).status_code == 422
+
+
+def test_asking_uses_the_transcript_the_summary_was_made_from(client, tmp_path, monkeypatch):
+    job_id = ask_ready(client, tmp_path, monkeypatch)
+    store = Store(tmp_path / "summa.db")
+    store.requeue(job_id, source=Source.AUDIO)
+    store.claim_next()
+    store.fail(job_id, "boom")
+    assert client.get(f"/api/jobs/{job_id}/questions").json()["fits"] is True
+    assert client.post(f"/api/jobs/{job_id}/questions", json={"question": "q?"}).status_code == 201

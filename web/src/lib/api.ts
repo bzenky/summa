@@ -91,3 +91,22 @@ export const requeueJob = (id: number, changes: Requeue = {}) =>
 export const cancelJob = (id: number) => request<Job>(`/jobs/${id}/cancel`, { method: 'POST' });
 
 export const deleteJob = (id: number) => request<void>(`/jobs/${id}`, { method: 'DELETE' });
+
+export interface Question {
+  id: number;
+  job_id: number;
+  question: string;
+  answer: string;
+  model: string;
+  created_at: string;
+}
+
+/** `fits` is null until summa has saved the video's transcript. */
+export const listQuestions = (jobId: number) =>
+  request<{ questions: Question[]; fits: boolean | null }>(`/jobs/${jobId}/questions`);
+
+export const askQuestion = (jobId: number, question: string) =>
+  request<Question>(`/jobs/${jobId}/questions`, json({ question }));
+
+export const deleteQuestion = (jobId: number, id: number) =>
+  request<void>(`/jobs/${jobId}/questions/${id}`, { method: 'DELETE' });

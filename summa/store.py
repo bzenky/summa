@@ -47,6 +47,28 @@ CREATE TABLE IF NOT EXISTS jobs (
 """
 
 
+_QUESTIONS_SCHEMA = """
+CREATE TABLE IF NOT EXISTS questions (
+    id INTEGER PRIMARY KEY,
+    job_id INTEGER NOT NULL,
+    question TEXT NOT NULL,
+    answer TEXT NOT NULL,
+    model TEXT NOT NULL,
+    created_at TEXT NOT NULL
+)
+"""
+
+
+@dataclass(frozen=True)
+class Question:
+    id: int
+    job_id: int
+    question: str
+    answer: str
+    model: str
+    created_at: str
+
+
 @dataclass(frozen=True)
 class Job:
     id: int
@@ -100,6 +122,7 @@ class Store:
         with self._conn() as conn:
             conn.execute("PRAGMA journal_mode=WAL")
             conn.execute(_SCHEMA)
+            conn.execute(_QUESTIONS_SCHEMA)
             columns = {row["name"] for row in conn.execute("PRAGMA table_info(jobs)")}
             for column in ("progress", "language", "transcript_json", "parts_json"):
                 if column not in columns:
@@ -325,4 +348,29 @@ class Store:
 
     def delete(self, job_id: int) -> None:
         with self._conn() as conn:
+            conn.execute("DELETE FROM questions WHERE job_id=?", (job_id,))
             conn.execute("DELETE FROM jobs WHERE id=?", (job_id,))
+
+    def add_question(self, job_id: int, question: str, answer: str, model: str) -> Question:
+        with self._conn() as conn:
+            row = conn.execute(
+                "INSERT INTO questions(job_id, question, answer, model, created_at) "
+                "VALUES(?, ?, ?, ?, ?) RETURNING *",
+                (job_id, question, answer, model, _now()),
+            ).fetchone()
+        return Question(**row)
+
+    def questions(self, job_id: int) -> list[Question]:
+        """A job's questions, newest first."""
+        with self._conn() as conn:
+            rows = conn.execute(
+                "SELECT * FROM questions WHERE job_id=? ORDER BY id DESC", (job_id,)
+            ).fetchall()
+        return [Question(**r) for r in rows]
+
+    def delete_question(self, job_id: int, question_id: int) -> bool:
+        with self._conn() as conn:
+            cur = conn.execute(
+                "DELETE FROM questions WHERE id=? AND job_id=?", (question_id, job_id)
+            )
+        return cur.rowcount > 0

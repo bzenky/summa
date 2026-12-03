@@ -14,6 +14,7 @@
 - A web UI with searchable history, and a CLI over the same database.
 - A header badge shows the model and whether Ollama is running and has it pulled.
 - Re-summarize a video after changing the model, prompts or language. summa keeps each video's captions and audio transcript, so a re-summarize reads them from disk instead of YouTube, unless the new language has its own caption track.
+- Ask a question about a video in the **Ask** tab. The model answers from the transcript and links each part of the answer to its moment in the video. Questions and answers are saved with the video. For now this works for videos whose transcript fits the model's context, roughly under 45 minutes at the default `SUMMA_NUM_CTX`.
 - Translate a summary into another language without re-reading the video. Topics and timestamps stay the same.
 - Cancel a video while it waits or runs. A cancelled re-summarize keeps the previous summary.
 - No captions? Transcribe the audio on your CPU with [faster-whisper](https://github.com/SYSTRAN/faster-whisper). The first run downloads the speech model.

@@ -344,3 +344,38 @@ def test_saved_parts_are_reused_only_for_the_same_request():
     other = dataclasses.replace(settings(), language="Portuguese")
     summarize(segs, "Title", other, client_for(handler), saved_parts=saved)
     assert len(calls) == parts + 1
+
+
+def test_answer_cites_moments_on_transcript_blocks_and_sends_the_question():
+    from summa.summarize import answer
+
+    seen = []
+
+    def handler(request):
+        body = json.loads(request.content)
+        seen.append(body["messages"][-1]["content"])
+        reply = {"answer": [
+            {"start": "[00:40]", "text": "He keeps the price."},
+            {"start": "9:99:99", "text": "Then he adds seats."},
+            {"start": "", "text": "Nothing on refunds."},
+            {"start": "00:00", "text": " "},
+        ]}
+        return httpx.Response(200, json={"message": {"content": json.dumps(reply)}})
+
+    segments = [Segment(0, "hello"), Segment(31, "price stays"), Segment(65, "seats")]
+    text = answer("What about pricing?", segments, "T", settings(), client_for(handler))
+    assert text == "[00:31] He keeps the price.\n\n[01:05] Then he adds seats.\n\nNothing on refunds."
+    assert seen[0].endswith("Question: What about pricing?")
+    assert "[00:31] price stays" in seen[0]
+
+
+def test_answer_refuses_a_transcript_that_does_not_fit_one_request():
+    from summa.summarize import TooLongToAsk, answer, fits_to_ask
+
+    def handler(request):
+        raise AssertionError("an oversized request must not reach Ollama")
+
+    long = [Segment(i * 30, "word " * 400) for i in range(200)]
+    assert not fits_to_ask(long, settings())
+    with pytest.raises(TooLongToAsk):
+        answer("q", long, "T", settings(), client_for(handler))

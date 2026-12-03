@@ -178,6 +178,17 @@ def _chat(
 
 
 def _send(body: dict, settings: Settings, client: httpx.Client) -> Summary:
+    data = _post_chat(body, settings, client)
+    try:
+        paragraphs = [str(p).strip() for p in data["summary"] if str(p).strip()]
+        topics = data.get("topics", [])
+    except (KeyError, TypeError) as e:
+        raise SummaryError(f"Unexpected Ollama response: {str(data)[:200]}") from e
+    return Summary.from_json(json.dumps({"topics": topics, "summary": "\n\n".join(paragraphs)}))
+
+
+def _post_chat(body: dict, settings: Settings, client: httpx.Client) -> dict:
+    """Send a request built by _body and return the JSON object the model answered with."""
     url = settings.ollama_url
     try:
         resp = client.post(
@@ -216,11 +227,11 @@ def _send(body: dict, settings: Settings, client: httpx.Client) -> Summary:
                 "so it was stopped."
             )
         data = json.loads(reply["message"]["content"])
-        paragraphs = [str(p).strip() for p in data["summary"] if str(p).strip()]
-        topics = data.get("topics", [])
+        if not isinstance(data, dict):
+            raise TypeError("not a JSON object")
     except (ValueError, KeyError, TypeError) as e:
         raise SummaryError(f"Unexpected Ollama response: {resp.text[:200]}") from e
-    return Summary.from_json(json.dumps({"topics": topics, "summary": "\n\n".join(paragraphs)}))
+    return data
 
 
 def _system(settings: Settings) -> str:
@@ -246,6 +257,18 @@ def _span(blocks: list[str]) -> str:
     return f"{_stamp(blocks[0])} to {_stamp(blocks[-1])}"
 
 
+def _snap_stamp(stamp: str | None, stamps: list[str]) -> str:
+    """The block timestamp in `stamps` whose block holds `stamp`."""
+    # Models sometimes copy the brackets around a timestamp along with it.
+    stamp = (stamp or "").strip(" []")
+    if stamp in stamps:
+        return stamp
+    seconds = _seconds(stamp)
+    if seconds == math.inf:
+        return stamps[0]
+    return stamps[max(0, bisect.bisect_right([_seconds(s) for s in stamps], seconds) - 1)]
+
+
 def _snap(summary: Summary, blocks: list[str]) -> Summary:
     """Move each topic's start onto the block of `blocks` that holds it.
 
@@ -253,16 +276,11 @@ def _snap(summary: Summary, blocks: list[str]) -> Summary:
     Times outside the range clamp to its first or last block; unreadable ones go to the first.
     """
     stamps = [_stamp(b) for b in blocks]
-    starts = [_seconds(s) for s in stamps]
     topics, moved = [], 0
     for topic in summary.topics:
-        if topic.start in stamps:
-            topics.append(topic)
-            continue
-        seconds = _seconds(topic.start)
-        i = 0 if seconds == math.inf else max(0, bisect.bisect_right(starts, seconds) - 1)
-        topics.append(dataclasses.replace(topic, start=stamps[i]))
-        moved += 1
+        start = _snap_stamp(topic.start, stamps)
+        topics.append(dataclasses.replace(topic, start=start))
+        moved += start != topic.start
     if moved:
         log.warning(
             "Snapped %d of %d topic timestamps to transcript blocks (%s)",
@@ -400,6 +418,73 @@ def translate(summary: Summary, language: str, settings: Settings, client: httpx
         for old, new in zip(summary.topics, translated.topics)
     ]
     return dataclasses.replace(summary, topics=topics, summary=translated.summary, language=language)
+
+
+MAX_QUESTION_CHARS = 500
+
+_ANSWER_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "answer": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                # A cap, because without one a small model may answer by translating
+                # whole stretches of the transcript.
+                "properties": {
+                    "start": {"type": "string"},
+                    "text": {"type": "string", "maxLength": 500},
+                },
+                "required": ["start", "text"],
+            },
+            "minItems": 1,
+            "maxItems": 4,
+        },
+    },
+    "required": ["answer"],
+}
+
+_ANSWER_SYSTEM = (
+    "You answer questions about a YouTube video using only its transcript. Reply only with "
+    "JSON matching the schema: the answer is a list of 1 to 4 paragraphs of one to three "
+    "sentences, each about one moment of the video. Each paragraph's start is the bracketed timestamp of that "
+    "moment, copied exactly from the transcript. Never invent a timestamp. Write the text in "
+    "your own words, not quoted from the transcript. If the transcript "
+    "does not answer the question, reply with one paragraph that says so, with an empty "
+    "start. Answer in the language the question is written in."
+)
+
+
+class TooLongToAsk(Exception):
+    """The transcript does not fit one request, and asking in parts is not built yet."""
+
+
+def fits_to_ask(segments: list[Segment], settings: Settings) -> bool:
+    text = "\n".join(render_blocks(segments))
+    return _tokens(text) + RESERVED_TOKENS <= settings.num_ctx
+
+
+def answer(
+    question: str, segments: list[Segment], title: str | None, settings: Settings,
+    client: httpx.Client,
+) -> str:
+    if not fits_to_ask(segments, settings):
+        raise TooLongToAsk
+    blocks = render_blocks(segments)
+    prompt = _transcript(title, blocks) + f"Question: {question}"
+    data = _post_chat(_body(prompt, _ANSWER_SCHEMA, settings, _ANSWER_SYSTEM), settings, client)
+    stamps = [_stamp(b) for b in blocks]
+    try:
+        paragraphs = [
+            (str(p["start"]).strip(), str(p["text"]).strip()) for p in data["answer"]
+        ]
+    except (KeyError, TypeError) as e:
+        raise SummaryError(f"Unexpected Ollama response: {str(data)[:200]}") from e
+    return "\n\n".join(
+        f"[{_snap_stamp(start, stamps)}] {text}" if start else text
+        for start, text in paragraphs
+        if text
+    )
 
 
 def new_client() -> httpx.Client:

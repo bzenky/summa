@@ -38,7 +38,7 @@ def process(job: Job, store: Store, settings: Settings, client: httpx.Client) ->
             meta = youtube.fetch_metadata(job.video_id, settings.cookies)
             store.set_metadata(job.id, meta)
             title = meta.title or title
-        transcript = _transcript(job, store, settings, progress)
+        transcript = load_transcript(job, store, settings, progress)
         summary = summarize(
             transcript.segments, title, settings, client, progress,
             saved_parts=store.parts(job.id),
@@ -58,7 +58,7 @@ def process(job: Job, store: Store, settings: Settings, client: httpx.Client) ->
         store.fail(job.id, str(e) or type(e).__name__)
 
 
-def _transcript(
+def load_transcript(
     job: Job, store: Store, settings: Settings, progress: Callable[[str], None]
 ) -> youtube.Transcript:
     saved = store.transcript(job.id, job.source)
