@@ -3,6 +3,7 @@ from contextlib import closing
 
 import pytest
 
+from summa.progress import Progress, Step
 from summa.store import Source, Status, Store
 from summa.summarize import Summary, Topic
 from summa.youtube import Segment, Track, Transcript
@@ -95,7 +96,7 @@ def test_requeue_keeps_summary_and_clears_error_and_progress(store, end):
     store.finish(job.id, SUMMARY, "m")
     store.requeue(job.id)
     store.claim_next()
-    store.set_progress(job.id, "Summarizing")
+    store.set_progress(job.id, Progress(Step.SUMMARIZING))
     {
         "finish": lambda: store.finish(job.id, SUMMARY, "m"),
         "no_captions": lambda: store.mark_no_captions(job.id),
@@ -119,11 +120,11 @@ def test_requeue_refuses_queued_running_and_unknown(store):
 
 def test_set_progress_only_applies_while_running(store):
     job = store.enqueue(A, EN)
-    store.set_progress(job.id, "Summarizing")
+    store.set_progress(job.id, Progress(Step.SUMMARIZING))
     assert store.get(job.id).progress is None
     store.claim_next()
-    store.set_progress(job.id, "Summarizing")
-    assert store.get(job.id).progress == "Summarizing"
+    store.set_progress(job.id, Progress(Step.SUMMARIZING))
+    assert store.get(job.id).progress == Progress(Step.SUMMARIZING)
 
 
 def test_opening_a_database_from_before_progress_keeps_its_rows(tmp_path):

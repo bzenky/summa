@@ -2,6 +2,7 @@
   import { onMount } from 'svelte';
   import { addJob, getConfig, listJobs, type Job, type Source } from '../lib/api';
   import { searchText } from '../lib/format';
+  import { t } from '../lib/i18n';
   import { isActiveStatus, startPolling, type Poller } from '../lib/poll';
   import JobCard from './JobCard.svelte';
   import LanguageSelect from './LanguageSelect.svelte';
@@ -9,11 +10,11 @@
   type FilterKey = 'all' | 'active' | 'done' | 'no_captions' | 'failed';
 
   const filters: { key: FilterKey; label: string; matches: (job: Job) => boolean }[] = [
-    { key: 'all', label: 'All', matches: () => true },
-    { key: 'active', label: 'Active', matches: (j) => isActiveStatus(j.status) },
-    { key: 'done', label: 'Done', matches: (j) => j.status === 'done' },
-    { key: 'no_captions', label: 'No captions', matches: (j) => j.status === 'no_captions' },
-    { key: 'failed', label: 'Failed', matches: (j) => j.status === 'failed' },
+    { key: 'all', label: t.home.all, matches: () => true },
+    { key: 'active', label: t.home.active, matches: (j) => isActiveStatus(j.status) },
+    { key: 'done', label: t.status.done, matches: (j) => j.status === 'done' },
+    { key: 'no_captions', label: t.status.no_captions, matches: (j) => j.status === 'no_captions' },
+    { key: 'failed', label: t.status.failed, matches: (j) => j.status === 'failed' },
   ];
 
   let jobs = $state<Job[] | null>(null);
@@ -92,7 +93,7 @@
 </script>
 
 <form onsubmit={submit} class="add">
-  <label for="url" class="muted">Paste a YouTube link</label>
+  <label for="url" class="muted">{t.home.pasteLink}</label>
   <input
     id="url"
     type="text"
@@ -104,32 +105,30 @@
   <div class="row">
     <LanguageSelect
       id="language"
-      label="Summary language"
+      label={t.summaryLanguage}
       bind:value={language}
       extra={[serverDefault]}
     />
-    <select id="source" aria-label="Transcript source" bind:value={source}>
-      <option value="captions">From YouTube captions</option>
-      <option value="audio">Transcribe the audio</option>
+    <select id="source" aria-label={t.transcriptSource} bind:value={source}>
+      <option value="captions">{t.home.fromCaptions}</option>
+      <option value="audio">{t.home.transcribeAudio}</option>
     </select>
     <button class="primary" type="submit" disabled={adding || !language}>
-      {adding ? 'Adding' : 'Summarize'}
+      {adding ? t.home.adding : t.home.summarize}
     </button>
   </div>
   {#if source === 'audio'}
-    <p class="muted note">
-      Transcribes on this computer. Slower than captions, about 20 minutes per hour of video.
-    </p>
+    <p class="muted note">{t.audioNote}</p>
   {/if}
   {#if addError}
     <p class="error note" role="alert">{addError}</p>
   {/if}
 </form>
 
-<section aria-label="History">
+<section aria-label={t.history}>
   <div class="tools">
-    <input type="search" placeholder="Search titles, topics and summaries" aria-label="Search history" bind:value={query} />
-    <div class="chips" role="group" aria-label="Filter by status">
+    <input type="search" placeholder={t.home.search} aria-label={t.home.searchLabel} bind:value={query} />
+    <div class="chips" role="group" aria-label={t.home.filterLabel}>
       {#each filters.filter((f) => f.key === 'all' || f.key === filter || counts[f.key]) as f}
         <button
           type="button"
@@ -147,11 +146,11 @@
   {#if loadError}
     <p class="error" role="alert">{loadError}</p>
   {:else if jobs === null}
-    <p class="muted">Loading</p>
+    <p class="muted">{t.loading}</p>
   {:else if !jobs.length}
-    <p class="muted">Nothing here yet. Paste a link above.</p>
+    <p class="muted">{t.home.empty}</p>
   {:else if !visible.length}
-    <p class="muted">No videos match.</p>
+    <p class="muted">{t.home.noMatch}</p>
   {/if}
 
   <ul class="list">

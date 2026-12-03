@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { Job } from '../lib/api';
   import { formatDate, formatDuration, jobTitle, shownLanguage, thumbnail } from '../lib/format';
+  import { t } from '../lib/i18n';
   import { languageLabel } from '../lib/languages';
   import Progress from './Progress.svelte';
   import StatusBadge from './StatusBadge.svelte';
@@ -27,7 +28,7 @@
     {:else if job.status === 'failed'}
       <p class="error clip">{job.error}</p>
     {:else if job.status === 'no_captions'}
-      <p class="muted">{job.source === 'audio' ? 'No speech found' : 'No captions available'}</p>
+      <p class="muted">{job.source === 'audio' ? t.card.noSpeech : t.card.noCaptions}</p>
     {/if}
     {#if preview.length && !active}
       <ul class="preview">

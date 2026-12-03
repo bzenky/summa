@@ -4,6 +4,7 @@
   import { formatDate, formatDuration, jobTitle, shownLanguage, timestampToSeconds } from '../lib/format';
   import { copyMarkdown, copyRich } from '../lib/export';
   import { isActiveStatus, startPolling, type Poller } from '../lib/poll';
+  import { t } from '../lib/i18n';
   import { AUTO_LANGUAGE, languageLabel } from '../lib/languages';
   import Ask from './Ask.svelte';
   import LanguageSelect from './LanguageSelect.svelte';
@@ -141,7 +142,7 @@
 
   const remove = () =>
     act(async () => {
-      if (!confirm('Delete this video and its summary?')) return;
+      if (!confirm(t.video.confirmDelete)) return;
       await deleteJob(job!.id);
       poller?.stop();
       location.href = '/';
@@ -149,16 +150,16 @@
 </script>
 
 {#if view === 'loading'}
-  <p class="muted">Loading</p>
+  <p class="muted">{t.loading}</p>
 {:else if view === 'not_found'}
-  <h1>Video not found</h1>
-  <p class="muted">It may have been deleted. <a href="/">Back to history</a></p>
+  <h1>{t.video.notFound}</h1>
+  <p class="muted">{t.video.maybeDeleted} <a href="/">{t.backToHistory}</a></p>
 {:else if view === 'error'}
   <p class="error" role="alert">{message}</p>
-  <p><a href="/">Back to history</a></p>
+  <p><a href="/">{t.backToHistory}</a></p>
 {:else if job}
   <header class="title">
-    <p class="back"><a href="/"><span class="arrow" aria-hidden="true">&larr;</span> History</a></p>
+    <p class="back"><a href="/"><span class="arrow" aria-hidden="true">&larr;</span> {t.history}</a></p>
     <h1>{jobTitle(job)}</h1>
   </header>
 
@@ -174,9 +175,9 @@
           {#if job.duration_s != null}<span>{formatDuration(job.duration_s)}</span>{/if}
           {#if language}<span>{languageLabel(language)}</span>{/if}
           {#if job.model}<span>{job.model}</span>{/if}
-          {#if job.summary?.source === 'audio'}<span>Transcribed from audio</span>{/if}
-          <span>Updated {formatDate(job.updated_at)}</span>
-          <a href="https://youtu.be/{job.video_id}">Watch on YouTube</a>
+          {#if job.summary?.source === 'audio'}<span>{t.video.fromAudio}</span>{/if}
+          <span>{t.video.updated(formatDate(job.updated_at))}</span>
+          <a href="https://youtu.be/{job.video_id}">{t.video.watchOnYouTube}</a>
           <button
             type="button"
             class="toggle"
@@ -184,27 +185,27 @@
             aria-controls="resummarize"
             onclick={() => (editing = !editing)}
           >
-            Re-summarize&hellip;
+            {t.video.resummarizeMenu}
           </button>
         </p>
 
         {#if editing}
           <div id="resummarize" class="actions">
-            <label for="target-language" class="muted">Summary in</label>
+            <label for="target-language" class="muted">{t.video.summaryIn}</label>
             <LanguageSelect
               id="target-language"
-              label="Summary language"
+              label={t.summaryLanguage}
               bind:value={target}
               extra={[language]}
               disabled={busy || active}
             />
             <select
-              aria-label="Transcript source"
+              aria-label={t.transcriptSource}
               bind:value={targetSource}
               disabled={busy || active}
             >
-              <option value="captions">From captions</option>
-              <option value="audio">Transcribe audio</option>
+              <option value="captions">{t.video.fromCaptions}</option>
+              <option value="audio">{t.video.transcribeAudio}</option>
             </select>
             {#if canTranslate}
               <button
@@ -213,7 +214,7 @@
                 onclick={() => requeue({ language: target, translate: true })}
                 disabled={busy || active}
               >
-                Translate
+                {t.video.translate}
               </button>
             {/if}
             <button
@@ -221,19 +222,14 @@
               onclick={() => requeue({ language: target, source: targetSource ?? undefined })}
               disabled={busy || active || !target}
             >
-              {canTranslate ? 'Re-summarize from scratch' : 'Re-summarize'}
+              {canTranslate ? t.video.resummarizeFromScratch : t.video.resummarize}
             </button>
-            <button type="button" class="danger quiet" onclick={remove} disabled={busy}>Delete</button>
+            <button type="button" class="danger quiet" onclick={remove} disabled={busy}>{t.delete}</button>
           </div>
           {#if canTranslate && !active}
-            <p class="muted note">
-              Translate keeps the topics and timestamps and makes a single model call. Re-summarize
-              reads the whole video again and may pick different topics.
-            </p>
+            <p class="muted note">{t.video.translateNote}</p>
           {:else if targetSource === 'audio' && job.summary?.source !== 'audio' && !active}
-            <p class="muted note">
-              Transcribes on this computer. Slower than captions, about 20 minutes per hour of video.
-            </p>
+            <p class="muted note">{t.audioNote}</p>
           {/if}
         {/if}
         {#if actionError}<p class="error" role="alert">{actionError}</p>{/if}
@@ -242,7 +238,7 @@
 
     {#if job.summary}
       <section class="panel topics-panel" aria-labelledby="topics-title">
-        <h2 id="topics-title">Topics</h2>
+        <h2 id="topics-title">{t.topics}</h2>
         <div
           class="scroll"
           bind:this={topicsScroller}
@@ -263,7 +259,7 @@
                   <button
                     type="button"
                     class="stamp"
-                    aria-label="Play from {topic.start}"
+                    aria-label={t.playFrom(topic.start!)}
                     onclick={() => player?.seek(seconds)}
                   >
                     {topic.start}
@@ -282,11 +278,11 @@
       </section>
     {/if}
 
-    <section class="panel read" aria-label="Summary">
+    <section class="panel read" aria-label={t.summary}>
       {#if job.summary}
         <div class="summary-head">
-          <div class="tabs" role="tablist" aria-label="Summary or questions">
-            {#each [['summary', 'Summary'], ['ask', 'Ask']] as const as [id, label]}
+          <div class="tabs" role="tablist" aria-label={t.video.tabsLabel}>
+            {#each [['summary', t.summary], ['ask', t.video.ask]] as const as [id, label]}
               <button
                 type="button"
                 role="tab"
@@ -302,17 +298,17 @@
             {/each}
           </div>
           {#if tab === 'summary'}
-            <div class="copy" role="group" aria-label="Copy summary">
+            <div class="copy" role="group" aria-label={t.video.copyLabel}>
               <button type="button" onclick={() => copy('rich')}>
-                {copied === 'rich' ? 'Copied' : 'Copy'}
+                {copied === 'rich' ? t.video.copied : t.video.copy}
               </button>
               <button type="button" onclick={() => copy('markdown')}>
-                {copied === 'markdown' ? 'Copied' : 'Copy as Markdown'}
+                {copied === 'markdown' ? t.video.copied : t.video.copyMarkdown}
               </button>
             </div>
           {/if}
           <span class="sr-only" role="status">
-            {copied === 'failed' ? 'Could not copy' : copied ? 'Copied to the clipboard' : ''}
+            {copied === 'failed' ? t.video.copyFailedStatus : copied ? t.video.copiedStatus : ''}
           </span>
         </div>
       {/if}
@@ -324,34 +320,31 @@
               <Progress {job} onchange={() => poller?.refresh()} />
               {#if job.summary}
                 <p class="muted">
-                  {job.task === 'translate' ? 'Translating' : 'Re-summarizing'}. Showing the previous summary.
+                  {job.task === 'translate' ? t.video.translatingPrevious : t.video.resummarizingPrevious}
                 </p>
               {/if}
             </div>
           {/if}
 
           {#if job.status === 'no_captions' && job.source === 'audio'}
-            <p class="notice">No speech was found in the audio, so there is nothing to summarize.</p>
+            <p class="notice">{t.video.noSpeech}</p>
           {:else if job.status === 'no_captions'}
             <div class="notice">
-              <p>This video has no captions on YouTube.</p>
-              <p class="muted">
-                summa can download the audio and transcribe it on this computer. This takes a few
-                minutes per hour of video, and the transcript is less accurate than real captions.
-              </p>
+              <p>{t.video.noCaptions}</p>
+              <p class="muted">{t.video.noCaptionsHelp}</p>
               <button type="button" onclick={() => requeue({ source: 'audio' })} disabled={busy}>
-                Transcribe audio
+                {t.video.transcribeAudio}
               </button>
             </div>
           {:else if job.status === 'failed'}
             <div class="notice failed" role="alert">
               <p class="error">{job.error}</p>
-              <button type="button" onclick={() => requeue()} disabled={busy}>Retry</button>
+              <button type="button" onclick={() => requeue()} disabled={busy}>{t.video.retry}</button>
             </div>
           {/if}
 
           {#if job.summary}
-            {#if copied === 'failed'}<p class="error">Could not copy. The browser blocked clipboard access.</p>{/if}
+            {#if copied === 'failed'}<p class="error">{t.video.copyFailed}</p>{/if}
             {#each job.summary.summary.split(/\n{2,}/) as paragraph}
               <p class="paragraph">{paragraph}</p>
             {/each}

@@ -11,6 +11,7 @@ from enum import StrEnum
 import httpx
 
 from summa.config import Settings
+from summa.progress import OnProgress, Progress, Step
 from summa.youtube import Segment, Source
 
 BLOCK_SECONDS = 30
@@ -338,7 +339,7 @@ def summarize(
     title: str | None,
     settings: Settings,
     client: httpx.Client,
-    on_progress: Callable[[str], None] = lambda label: None,
+    on_progress: OnProgress = lambda update: None,
     saved_parts: Mapping[str, Summary] | None = None,
     on_part: Callable[[str, Summary], None] = lambda key, part: None,
 ) -> Summary:
@@ -351,19 +352,19 @@ def summarize(
     budget = min(settings.num_ctx - RESERVED_TOKENS, CHUNK_TOKENS)
     chunks = _chunks(render_blocks(segments), budget)
     if len(chunks) == 1:
-        on_progress("Summarizing")
+        on_progress(Progress(Step.SUMMARIZING))
         return _in_time_order(_snap(_whole(title, chunks[0], settings, client), chunks[0]))
     per_part = min(4, max(2, math.ceil(TOTAL_TOPICS / len(chunks))))
     parts = []
     for i, chunk in enumerate(chunks, 1):
-        on_progress(f"Summarizing part {i} of {len(chunks)}")
+        on_progress(Progress(Step.SUMMARIZING, i, len(chunks)))
         body = _part_body(title, chunk, per_part, settings)
         key = _key(body)
         if (part := saved_parts.get(key)) is None:
             part = _send(body, settings, client)
             on_part(key, part)
         parts.append(_snap(part, chunk))
-    on_progress("Writing summary")
+    on_progress(Progress(Step.WRITING_SUMMARY))
     return _in_time_order(_merge(title, chunks, parts, settings, client))
 
 

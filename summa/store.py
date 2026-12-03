@@ -6,6 +6,7 @@ from datetime import UTC, datetime
 from enum import StrEnum
 from pathlib import Path
 
+from summa.progress import Progress
 from summa.summarize import Summary
 from summa.youtube import Metadata, Source, Transcript, parse_video_id
 
@@ -78,7 +79,7 @@ class Job:
     duration_s: int | None
     status: Status
     error: str | None
-    progress: str | None
+    progress: Progress | None
     language: str | None
     summary: Summary | None
     model: str | None
@@ -99,7 +100,7 @@ class Job:
             duration_s=row["duration_s"],
             status=Status(row["status"]),
             error=row["error"],
-            progress=row["progress"],
+            progress=Progress.from_json(row["progress"]) if row["progress"] else None,
             language=row["language"],
             summary=Summary.from_json(raw) if raw else None,
             model=row["model"],
@@ -211,11 +212,11 @@ class Store:
                 (meta.title, meta.duration_s, _now(), job_id),
             )
 
-    def set_progress(self, job_id: int, label: str) -> None:
+    def set_progress(self, job_id: int, progress: Progress) -> None:
         with self._conn() as conn:
             conn.execute(
                 "UPDATE jobs SET progress=?, updated_at=? WHERE id=? AND status='running'",
-                (label, _now(), job_id),
+                (progress.to_json(), _now(), job_id),
             )
 
     def _set_status(self, job_id: int, status: Status, **fields) -> None:

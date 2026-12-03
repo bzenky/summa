@@ -1,11 +1,11 @@
 import dataclasses
 import threading
-from collections.abc import Callable
 
 import httpx
 
 from summa import youtube
 from summa.config import Settings
+from summa.progress import OnProgress, Progress, Step
 from summa.store import Job, Source, Store, Task
 from summa.summarize import new_client, summarize, translate
 from summa.transcribe import transcribe_audio
@@ -19,14 +19,14 @@ def process(job: Job, store: Store, settings: Settings, client: httpx.Client) ->
     language = job.language or settings.language
     settings = dataclasses.replace(settings, language=language)
 
-    def progress(label: str) -> None:
+    def progress(update: Progress) -> None:
         if store.cancel_requested(job.id):
             raise Cancelled
-        store.set_progress(job.id, label)
+        store.set_progress(job.id, update)
 
     try:
         if job.task is Task.TRANSLATE and job.summary:
-            progress("Translating")
+            progress(Progress(Step.TRANSLATING))
             summary = translate(job.summary, language, settings, client)
             if store.cancel_requested(job.id):
                 raise Cancelled
@@ -34,7 +34,7 @@ def process(job: Job, store: Store, settings: Settings, client: httpx.Client) ->
             return
         title = job.title
         if title is None or job.duration_s is None:
-            progress("Fetching video info")
+            progress(Progress(Step.FETCHING_INFO))
             meta = youtube.fetch_metadata(job.video_id, settings.cookies)
             store.set_metadata(job.id, meta)
             title = meta.title or title
@@ -59,7 +59,7 @@ def process(job: Job, store: Store, settings: Settings, client: httpx.Client) ->
 
 
 def load_transcript(
-    job: Job, store: Store, settings: Settings, progress: Callable[[str], None]
+    job: Job, store: Store, settings: Settings, progress: OnProgress
 ) -> youtube.Transcript:
     saved = store.transcript(job.id, job.source)
     if job.source is Source.AUDIO:
@@ -70,7 +70,7 @@ def load_transcript(
         # Reuse the saved captions unless the new summary language picks another track.
         if saved and youtube.choose_track(saved.tracks, settings.language) == saved.track:
             return saved
-        progress("Fetching captions")
+        progress(Progress(Step.FETCHING_CAPTIONS))
         transcript = youtube.fetch_transcript(job.video_id, settings.cookies, settings.language)
     store.save_transcript(job.id, transcript)
     return transcript

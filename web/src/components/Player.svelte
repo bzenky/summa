@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte';
+  import { t } from '../lib/i18n';
   import { loadYouTubeApi, type YTPlayer } from '../lib/youtube';
 
   let { videoId, ontime }: { videoId: string; ontime?: (seconds: number) => void } = $props();
@@ -54,8 +55,8 @@
   <div bind:this={host} class="host"></div>
   {#if failed}
     <p class="fallback muted">
-      The player could not load.
-      <a href="https://youtu.be/{videoId}">Open on YouTube</a>
+      {t.player.failed}
+      <a href="https://youtu.be/{videoId}">{t.player.openOnYouTube}</a>
     </p>
   {/if}
 </div>

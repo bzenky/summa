@@ -4,6 +4,7 @@ import pytest
 
 from summa import worker
 from summa.config import Settings
+from summa.progress import Progress, Step
 from summa.store import Source, Status, Store, Task
 from summa.summarize import OllamaUnavailable, Summary, Topic
 from summa.youtube import Metadata, NoCaptions, Segment, Track, Transcript
@@ -87,13 +88,13 @@ def test_progress_is_written_in_order_and_cleared_on_finish(store, settings, mon
 
     def fake_summarize(segments, title, settings, client, on_progress, **_):
         seen.append(store.get(job.id).progress)
-        on_progress("Summarizing")
+        on_progress(Progress(Step.SUMMARIZING))
         seen.append(store.get(job.id).progress)
         return Summary([Topic("t", "e", "00:00")], "s")
 
     monkeypatch.setattr(worker, "summarize", fake_summarize)
     worker.process(job, store, settings, client=None)
-    assert seen == ["Fetching captions", "Summarizing"]
+    assert seen == [Progress(Step.FETCHING_CAPTIONS), Progress(Step.SUMMARIZING)]
     done = store.get(job.id)
     assert (done.status, done.progress) == (Status.DONE, None)
 
@@ -103,7 +104,7 @@ def test_progress_is_cleared_on_failure(store, settings, monkeypatch):
     monkeypatch.setattr(worker.youtube, "fetch_transcript", lambda vid, *_: captions(Segment(0, "hi")))
 
     def boom(*a, **k):
-        store.set_progress(job.id, "Summarizing")
+        store.set_progress(job.id, Progress(Step.SUMMARIZING))
         raise OllamaUnavailable("down")
 
     monkeypatch.setattr(worker, "summarize", boom)
@@ -141,7 +142,7 @@ def test_audio_job_transcribes_instead_of_fetching_captions(store, settings, mon
 
     def fake_transcribe(vid, model, on_progress, *_):
         calls.append((vid, model))
-        on_progress("Transcribing audio 50%")
+        on_progress(Progress(Step.TRANSCRIBING, 50, 100))
         return spoken(Segment(0, "spoken"))
 
     def no_captions(vid, *_):
@@ -194,7 +195,7 @@ def test_cancel_during_summarizing_keeps_the_previous_summary(store, settings, m
 
     def summarize_then_get_cancelled(segments, title, settings, client, on_progress, **_):
         store.request_cancel(job.id)
-        on_progress("Summarizing part 2 of 3")
+        on_progress(Progress(Step.SUMMARIZING, 2, 3))
         raise AssertionError("progress must stop a cancelled job")
 
     monkeypatch.setattr(worker.youtube, "fetch_transcript", lambda vid, *_: captions(Segment(0, "hi")))
@@ -223,7 +224,7 @@ def test_cancel_during_transcription_saves_no_transcript(store, settings, monkey
 
     def transcribing(vid, model, on_progress):
         store.request_cancel(job.id)
-        on_progress("Transcribing audio 40%")
+        on_progress(Progress(Step.TRANSCRIBING, 40, 100))
         raise AssertionError("progress must stop a cancelled job")
 
     monkeypatch.setattr(worker, "transcribe_audio", transcribing)

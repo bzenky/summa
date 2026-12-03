@@ -5,6 +5,7 @@ import httpx
 import pytest
 
 from summa.config import Settings
+from summa.progress import Progress, Step
 from summa.summarize import (
     MAX_OUTPUT_TOKENS,
     OllamaState,
@@ -185,7 +186,7 @@ def test_long_transcript_splits_even_when_context_is_large():
 def test_progress_labels_for_single_pass():
     labels = []
     summarize([Segment(0, "hi")], None, settings(), client_for(lambda r: reply()), labels.append)
-    assert labels == ["Summarizing"]
+    assert labels == [Progress(Step.SUMMARIZING)]
 
 
 def test_progress_labels_for_parts_then_writing():
@@ -194,7 +195,7 @@ def test_progress_labels_for_parts_then_writing():
     summarize(segs, "T", settings(num_ctx=3000 + 1500), client_for(lambda r: reply()), labels.append)
     n = len(labels) - 1
     assert n > 1
-    assert labels == [f"Summarizing part {i} of {n}" for i in range(1, n + 1)] + ["Writing summary"]
+    assert labels == [Progress(Step.SUMMARIZING, i, n) for i in range(1, n + 1)] + [Progress(Step.WRITING_SUMMARY)]
 
 
 @pytest.mark.parametrize(

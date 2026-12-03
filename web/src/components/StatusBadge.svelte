@@ -1,15 +1,8 @@
 <script lang="ts">
   import type { Status } from '../lib/api';
+  import { t } from '../lib/i18n';
 
   let { status }: { status: Status } = $props();
-
-  const labels: Record<Status, string> = {
-    queued: 'Queued',
-    running: 'Running',
-    done: 'Done',
-    no_captions: 'No captions',
-    failed: 'Failed',
-  };
 </script>
 
-<span class="badge {status}">{labels[status]}</span>
+<span class="badge {status}">{t.status[status]}</span>

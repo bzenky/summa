@@ -1,8 +1,27 @@
+import { t } from './i18n';
+
 export type Status = 'queued' | 'running' | 'done' | 'no_captions' | 'failed';
 
 export type Source = 'captions' | 'audio';
 
 export type Task = 'summarize' | 'translate';
+
+export type Step =
+  | 'translating'
+  | 'fetching_info'
+  | 'fetching_captions'
+  | 'downloading_audio'
+  | 'loading_speech_model'
+  | 'transcribing'
+  | 'summarizing'
+  | 'writing_summary';
+
+/** `done` of `total` counts parts or percent within the step, when the step has them. */
+export interface Progress {
+  step: Step;
+  done: number | null;
+  total: number | null;
+}
 
 export interface Topic {
   title: string;
@@ -26,7 +45,7 @@ export interface Job {
   duration_s: number | null;
   status: Status;
   error: string | null;
-  progress: string | null;
+  progress: Progress | null;
   language: string | null;
   summary: Summary | null;
   model: string | null;
@@ -51,7 +70,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   try {
     res = await fetch(`/api${path}`, init);
   } catch {
-    throw new ApiError(0, 'Cannot reach the summa server');
+    throw new ApiError(0, t.cannotReachServer);
   }
   if (!res.ok) {
     const body = await res.json().catch(() => null);

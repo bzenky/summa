@@ -24,7 +24,7 @@ const { title = 'summa', wide = false } = Astro.props;
         <a href="/" class="wordmark">
           <img src="/favicon.svg" alt="" width="26" height="26" />summa
         </a>
-        <OllamaBadge client:load />
+        <OllamaBadge client:only="svelte" />
       </header>
       <slot />
     </div>

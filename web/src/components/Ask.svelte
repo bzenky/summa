@@ -2,6 +2,7 @@
   import { onMount } from 'svelte';
   import { ApiError, askQuestion, deleteQuestion, listQuestions, type Question } from '../lib/api';
   import { formatDate, timestampToSeconds } from '../lib/format';
+  import { t } from '../lib/i18n';
 
   let { jobId, onseek }: { jobId: number; onseek: (seconds: number) => void } = $props();
 
@@ -51,20 +52,18 @@
 </script>
 
 {#if fits === false}
-  <p class="muted">
-    This video is too long to ask about yet: its transcript does not fit the model's context.
-  </p>
+  <p class="muted">{t.ask.tooLong}</p>
 {:else if loaded}
   <form onsubmit={ask}>
     <input
       type="text"
       maxlength="500"
-      placeholder="Ask about this video"
-      aria-label="Your question"
+      placeholder={t.ask.placeholder}
+      aria-label={t.ask.label}
       bind:value={draft}
       disabled={pending !== null}
     />
-    <button type="submit" class="primary" disabled={pending !== null || !draft.trim()}>Ask</button>
+    <button type="submit" class="primary" disabled={pending !== null || !draft.trim()}>{t.ask.submit}</button>
   </form>
 {/if}
 
@@ -74,7 +73,7 @@
   {#if pending}
     <li>
       <strong>{pending}</strong>
-      <p class="muted">Thinking… this can take a minute.</p>
+      <p class="muted">{t.ask.thinking}</p>
     </li>
   {/if}
   {#each questions as q (q.id)}
@@ -85,7 +84,7 @@
           {#each paragraph.split(CITED) as piece, i}
             {@const seconds = i % 2 ? timestampToSeconds(piece) : null}
             {#if seconds !== null}
-              <button type="button" class="stamp" aria-label="Play from {piece}" onclick={() => onseek(seconds)}>
+              <button type="button" class="stamp" aria-label={t.playFrom(piece)} onclick={() => onseek(seconds)}>
                 {piece}
               </button>
             {:else}
@@ -96,7 +95,7 @@
       {/each}
       <div class="foot muted">
         <span>{q.model} · {formatDate(q.created_at)}</span>
-        <button type="button" class="link" onclick={() => remove(q)}>Delete</button>
+        <button type="button" class="link" onclick={() => remove(q)}>{t.delete}</button>
       </div>
     </li>
   {/each}

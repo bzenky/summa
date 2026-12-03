@@ -1,13 +1,14 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { getStatus, type OllamaState } from '../lib/api';
+  import { t } from '../lib/i18n';
 
   let status = $state<{ model: string; ollama: OllamaState } | null>(null);
 
   const hints: Record<OllamaState, (model: string) => string> = {
-    ready: () => 'Ollama is running and has the model',
-    missing: (model) => `The model is not pulled. Run: ollama pull ${model}`,
-    offline: () => 'Ollama is not reachable. Is it running?',
+    ready: () => t.ollama.ready,
+    missing: t.ollama.missing,
+    offline: () => t.ollama.offline,
   };
 
   const check = () =>

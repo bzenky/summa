@@ -1,5 +1,6 @@
 <script lang="ts">
   import { cancelJob, type Job } from '../lib/api';
+  import { t } from '../lib/i18n';
 
   let { job, onchange }: { job: Job; onchange?: () => void } = $props();
 
@@ -18,10 +19,12 @@
 
   const label = $derived(
     job.cancel_requested
-      ? 'Cancelling'
+      ? t.progress.cancelling
       : job.status === 'queued'
-        ? 'Waiting in the queue'
-        : (job.progress ?? 'Starting'),
+        ? t.progress.waiting
+        : job.progress
+          ? t.progress.step(job.progress)
+          : t.progress.starting,
   );
 </script>
 
@@ -31,7 +34,7 @@
     {label}
   </p>
   {#if !job.cancel_requested}
-    <button type="button" onclick={cancel} disabled={sending}>Cancel</button>
+    <button type="button" onclick={cancel} disabled={sending}>{t.progress.cancel}</button>
   {/if}
 </div>
 

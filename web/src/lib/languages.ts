@@ -1,3 +1,5 @@
+import { t } from './i18n';
+
 export interface LanguageOption {
   value: string;
   label: string;
@@ -6,7 +8,7 @@ export interface LanguageOption {
 export const AUTO_LANGUAGE = 'auto';
 
 export const LANGUAGES: LanguageOption[] = [
-  { value: AUTO_LANGUAGE, label: 'Same as the video' },
+  { value: AUTO_LANGUAGE, label: t.sameAsVideo },
   { value: 'English', label: 'English' },
   { value: 'Brazilian Portuguese', label: 'Português (Brasil)' },
   { value: 'European Portuguese', label: 'Português (Portugal)' },

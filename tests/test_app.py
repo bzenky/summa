@@ -5,6 +5,7 @@ from fastapi.testclient import TestClient
 from summa import app as app_module
 from summa.app import create_app
 from summa.config import Settings
+from summa.progress import Progress, Step
 from summa.store import Source, Store
 from summa.summarize import Summary, Topic
 
@@ -90,8 +91,8 @@ def test_job_json_includes_progress(client, tmp_path):
     job = client.post("/api/jobs", json={"url": URL}).json()
     store = Store(tmp_path / "summa.db")
     store.claim_next()
-    store.set_progress(job["id"], "Fetching captions")
-    assert client.get(f"/api/jobs/{job['id']}").json()["progress"] == "Fetching captions"
+    store.set_progress(job["id"], Progress(Step.SUMMARIZING, 2, 5))
+    assert client.get(f"/api/jobs/{job['id']}").json()["progress"] == {"step": "summarizing", "done": 2, "total": 5}
 
 
 def test_built_site_is_served_at_root(tmp_path, monkeypatch):

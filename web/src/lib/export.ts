@@ -1,4 +1,5 @@
 import type { Job, Summary } from './api';
+import { t } from './i18n';
 import { jobTitle, timestampToSeconds } from './format';
 
 type Done = Job & { summary: Summary };
@@ -19,16 +20,16 @@ export function toMarkdown(job: Done): string {
   return [
     `# ${jobTitle(job)}`,
     videoUrl(job),
-    '## Summary',
+    `## ${t.summary}`,
     ...paragraphs(job),
-    '## Topics',
+    `## ${t.topics}`,
     topics.join('\n'),
   ].join('\n\n');
 }
 
 export function toPlainText(job: Done): string {
   const topics = job.summary.topics.map((t) => `${t.start ?? '--:--'}  ${t.title}\n       ${t.explanation}`);
-  return [jobTitle(job), videoUrl(job), 'Summary', ...paragraphs(job), 'Topics', topics.join('\n\n')].join(
+  return [jobTitle(job), videoUrl(job), t.summary, ...paragraphs(job), t.topics, topics.join('\n\n')].join(
     '\n\n',
   );
 }
@@ -43,9 +44,9 @@ export function toHtml(job: Done): string {
   return [
     `<h1>${escape(jobTitle(job))}</h1>`,
     `<p><a href="${videoUrl(job)}">${videoUrl(job)}</a></p>`,
-    '<h2>Summary</h2>',
+    `<h2>${t.summary}</h2>`,
     ...paragraphs(job).map((p) => `<p>${escape(p)}</p>`),
-    '<h2>Topics</h2>',
+    `<h2>${t.topics}</h2>`,
     `<ul>${topics.join('')}</ul>`,
   ].join('');
 }
