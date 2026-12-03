@@ -97,6 +97,13 @@ a {
   margin-bottom: 1.5rem;
 }
 
+.header-tools {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin-left: auto;
+}
+
 .wordmark {
   display: inline-flex;
   align-items: center;

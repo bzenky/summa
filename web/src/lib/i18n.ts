@@ -13,6 +13,7 @@ const en = {
   transcriptSource: 'Transcript source',
   audioNote: 'Transcribes on this computer. Slower than captions, about 20 minutes per hour of video.',
   cannotReachServer: 'Cannot reach the summa server',
+  uiLanguage: 'Interface language',
 
   status: {
     queued: 'Queued',
@@ -139,6 +140,7 @@ const ptBR: Messages = {
   audioNote:
     'Transcreve neste computador. Mais lento que as legendas, cerca de 20 minutos por hora de vídeo.',
   cannotReachServer: 'Não foi possível conectar ao servidor do summa',
+  uiLanguage: 'Idioma da interface',
 
   status: {
     queued: 'Na fila',
@@ -254,6 +256,28 @@ const catalogs = { en, 'pt-BR': ptBR } satisfies Record<string, Messages>;
 
 export type Locale = keyof typeof catalogs;
 
+/** Each locale named in its own language, for the picker. */
+export const LOCALE_NAMES: Record<Locale, string> = { en: 'English', 'pt-BR': 'Português' };
+
+const LOCALE_KEY = 'summa.uiLocale';
+
+function storedLocale(): Locale | null {
+  try {
+    const value = localStorage.getItem(LOCALE_KEY);
+    return value && value in catalogs ? (value as Locale) : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Remembers the reader's choice over the browser's, then reloads to show it. */
+export function chooseLocale(next: Locale) {
+  try {
+    localStorage.setItem(LOCALE_KEY, next);
+  } catch {}
+  location.reload();
+}
+
 /** The first of the browser's preferred languages that summa has words for. */
 function pickLocale(preferred: readonly string[]): Locale {
   for (const tag of preferred) {
@@ -264,7 +288,7 @@ function pickLocale(preferred: readonly string[]): Locale {
   return 'en';
 }
 
-export const locale: Locale = pickLocale(navigator.languages);
+export const locale: Locale = storedLocale() ?? pickLocale(navigator.languages);
 document.documentElement.lang = locale;
 
 export const t: Messages = catalogs[locale];

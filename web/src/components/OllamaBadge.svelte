@@ -38,7 +38,6 @@
     display: inline-flex;
     align-items: center;
     gap: 0.4rem;
-    margin-left: auto;
     padding: 0.1rem 0.6rem;
     border: 1px solid var(--border);
     border-radius: 999px;
