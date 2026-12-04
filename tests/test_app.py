@@ -106,6 +106,21 @@ def test_built_site_is_served_at_root(tmp_path, monkeypatch):
         assert c.get("/api/jobs").json() == []
 
 
+def test_pages_are_revalidated_and_hashed_assets_cached_for_good(tmp_path, monkeypatch):
+    dist = tmp_path / "dist"
+    (dist / "video").mkdir(parents=True)
+    (dist / "_astro").mkdir()
+    (dist / "index.html").write_text("home")
+    (dist / "video" / "index.html").write_text("video")
+    (dist / "_astro" / "app.abc123.js").write_text("js")
+    monkeypatch.setattr(app_module, "DIST", dist)
+    settings = Settings(tmp_path / "s.db", "http://ollama.test", "m:1", 16384, "English")
+    with TestClient(create_app(settings, start_worker=False), base_url=BASE) as c:
+        assert c.get("/").headers["cache-control"] == "no-cache"
+        assert c.get("/video/?id=1").headers["cache-control"] == "no-cache"
+        assert "immutable" in c.get("/_astro/app.abc123.js").headers["cache-control"]
+
+
 def test_missing_build_gives_503_page_and_api_still_works(client, tmp_path, monkeypatch):
     monkeypatch.setattr(app_module, "DIST", tmp_path / "nope")
     settings = Settings(tmp_path / "s.db", "http://ollama.test", "m:1", 16384, "English")

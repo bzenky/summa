@@ -29,6 +29,19 @@ from summa.worker import Worker, load_transcript
 
 DIST = WEB / "dist"
 
+
+class SiteFiles(StaticFiles):
+    """The built site. Pages are revalidated on every load so an update shows up at once;
+    Astro's assets have content hashes in their names, so they never change and are kept."""
+
+    async def get_response(self, path: str, scope):
+        response = await super().get_response(path, scope)
+        if path.startswith("_astro/"):
+            response.headers["cache-control"] = "public, max-age=31536000, immutable"
+        else:
+            response.headers["cache-control"] = "no-cache"
+        return response
+
 # Hosts that only this machine can reach. Bound to one of them, the server also refuses
 # requests whose Host header names anything else, which stops DNS rebinding.
 LOOPBACK = ("localhost", "127.0.0.1")
@@ -210,7 +223,7 @@ def create_app(
         return _json(job)
 
     if DIST.is_dir():
-        app.mount("/", StaticFiles(directory=DIST, html=True), name="web")
+        app.mount("/", SiteFiles(directory=DIST, html=True), name="web")
     else:
 
         @app.get("/", response_class=HTMLResponse)
