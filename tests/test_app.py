@@ -288,7 +288,6 @@ def test_asked_questions_are_saved_newest_first(client, tmp_path, monkeypatch):
     for q in ("first?", "second?"):
         assert client.post(f"/api/jobs/{job_id}/questions", json={"question": q}).status_code == 201
     listed = client.get(f"/api/jobs/{job_id}/questions").json()
-    assert listed["fits"] is True
     assert [(q["question"], q["answer"], q["model"]) for q in listed["questions"]] == [
         ("second?", "[00:00] It says hello.", "m:1"),
         ("first?", "[00:00] It says hello.", "m:1"),
@@ -306,14 +305,11 @@ def test_deleting_a_question_or_its_video_removes_it(client, tmp_path, monkeypat
     assert Store(tmp_path / "summa.db").questions(job_id) == []
 
 
-def test_asking_needs_a_summary_and_a_transcript_that_fits(client, tmp_path, monkeypatch):
+def test_asking_needs_a_summary_and_a_question(client, tmp_path, monkeypatch):
     queued = client.post("/api/jobs", json={"url": "https://youtu.be/aaaaaaaaaaa"}).json()
     assert client.post(f"/api/jobs/{queued['id']}/questions", json={"question": "q"}).status_code == 409
-    assert client.get(f"/api/jobs/{queued['id']}/questions").json() == {"questions": [], "fits": None}
-    job_id = ask_ready(client, tmp_path, monkeypatch, words=["word " * 400] * 200)
-    assert client.get(f"/api/jobs/{job_id}/questions").json()["fits"] is False
-    too_long = client.post(f"/api/jobs/{job_id}/questions", json={"question": "q"})
-    assert too_long.status_code == 422 and "too long" in too_long.json()["detail"]
+    assert client.get(f"/api/jobs/{queued['id']}/questions").json() == {"questions": []}
+    job_id = ask_ready(client, tmp_path, monkeypatch)
     assert client.post(f"/api/jobs/{job_id}/questions", json={"question": "  "}).status_code == 422
 
 
@@ -323,5 +319,4 @@ def test_asking_uses_the_transcript_the_summary_was_made_from(client, tmp_path, 
     store.requeue(job_id, source=Source.AUDIO)
     store.claim_next()
     store.fail(job_id, "boom")
-    assert client.get(f"/api/jobs/{job_id}/questions").json()["fits"] is True
     assert client.post(f"/api/jobs/{job_id}/questions", json={"question": "q?"}).status_code == 201

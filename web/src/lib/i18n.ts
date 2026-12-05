@@ -111,11 +111,10 @@ const en = {
   },
 
   ask: {
-    tooLong: "This video is too long to ask about yet: its transcript does not fit the model's context.",
     placeholder: 'Ask about this video',
     label: 'Your question',
     submit: 'Ask',
-    thinking: 'Thinking… this can take a minute.',
+    thinking: 'Thinking… this can take a minute, or a few on a long video.',
   },
 
   player: {
@@ -238,12 +237,10 @@ const ptBR: Messages = {
   },
 
   ask: {
-    tooLong:
-      'Este vídeo ainda é longo demais para perguntas: a transcrição não cabe no contexto do modelo.',
     placeholder: 'Pergunte sobre este vídeo',
     label: 'Sua pergunta',
     submit: 'Perguntar',
-    thinking: 'Pensando… isso pode levar um minuto.',
+    thinking: 'Pensando… isso pode levar um minuto, ou alguns em um vídeo longo.',
   },
 
   player: {

@@ -120,9 +120,8 @@ export interface Question {
   created_at: string;
 }
 
-/** `fits` is null until summa has saved the video's transcript. */
 export const listQuestions = (jobId: number) =>
-  request<{ questions: Question[]; fits: boolean | null }>(`/jobs/${jobId}/questions`);
+  request<{ questions: Question[] }>(`/jobs/${jobId}/questions`);
 
 export const askQuestion = (jobId: number, question: string) =>
   request<Question>(`/jobs/${jobId}/questions`, json({ question }));

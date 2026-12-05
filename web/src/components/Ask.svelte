@@ -1,13 +1,12 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { ApiError, askQuestion, deleteQuestion, listQuestions, type Question } from '../lib/api';
+  import { askQuestion, deleteQuestion, listQuestions, type Question } from '../lib/api';
   import { formatDate, timestampToSeconds } from '../lib/format';
   import { t } from '../lib/i18n';
 
   let { jobId, onseek }: { jobId: number; onseek: (seconds: number) => void } = $props();
 
   let questions = $state<Question[]>([]);
-  let fits = $state<boolean | null>(null);
   let loaded = $state(false);
   let draft = $state('');
   let pending = $state<string | null>(null);
@@ -17,7 +16,7 @@
 
   onMount(async () => {
     try {
-      ({ questions, fits } = await listQuestions(jobId));
+      ({ questions } = await listQuestions(jobId));
     } catch (e) {
       error = e instanceof Error ? e.message : String(e);
     }
@@ -34,8 +33,7 @@
       questions = [await askQuestion(jobId, question), ...questions];
       draft = '';
     } catch (e) {
-      if (e instanceof ApiError && e.status === 422) fits = false;
-      else error = e instanceof Error ? e.message : String(e);
+      error = e instanceof Error ? e.message : String(e);
     }
     pending = null;
   }
@@ -51,9 +49,7 @@
   }
 </script>
 
-{#if fits === false}
-  <p class="muted">{t.ask.tooLong}</p>
-{:else if loaded}
+{#if loaded}
   <form onsubmit={ask}>
     <input
       type="text"

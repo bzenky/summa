@@ -267,6 +267,9 @@ def _snap_stamp(stamp: str | None, stamps: list[str]) -> str:
     seconds = _seconds(stamp)
     if seconds == math.inf:
         return stamps[0]
+    if seconds > _seconds(stamps[-1]) + BLOCK_SECONDS and stamp.count(":") == 2:
+        # Past the end of the video: models sometimes add a field to MM:SS ("01:38:17").
+        seconds = _seconds(stamp.rsplit(":", 1)[0])
     return stamps[max(0, bisect.bisect_right([_seconds(s) for s in stamps], seconds) - 1)]
 
 
@@ -456,35 +459,62 @@ _ANSWER_SYSTEM = (
 )
 
 
-class TooLongToAsk(Exception):
-    """The transcript does not fit one request, and asking in parts is not built yet."""
+_COMBINE_SYSTEM = (
+    "You combine notes from different parts of a YouTube video into one answer to a "
+    "question. Reply only with JSON matching the schema: the answer is a list of 1 to 4 "
+    "paragraphs of one to three sentences, in time order, each about one moment of the "
+    "video. Each paragraph's start is the bracketed timestamp of that moment, copied exactly "
+    "from the notes. Use only what the notes say, and drop repeats. Leave out notes that "
+    "say their part does not cover the question or that do not answer it. If no note "
+    "answers the question, reply with one paragraph that says the video does not cover "
+    "it, with an empty start. Answer in the language the question is written in."
+)
+
+Paragraph = tuple[str, str]  # (timestamp or "" when it cites no moment, text)
 
 
-def fits_to_ask(segments: list[Segment], settings: Settings) -> bool:
-    text = "\n".join(render_blocks(segments))
-    return _tokens(text) + RESERVED_TOKENS <= settings.num_ctx
+def _ask(prompt: str, system: str, settings: Settings, client: httpx.Client) -> list[Paragraph]:
+    data = _post_chat(_body(prompt, _ANSWER_SCHEMA, settings, system), settings, client)
+    try:
+        paragraphs = [(str(p["start"]).strip(" []"), str(p["text"]).strip()) for p in data["answer"]]
+    except (KeyError, TypeError) as e:
+        raise SummaryError(f"Unexpected Ollama response: {str(data)[:200]}") from e
+    return [(start, text) for start, text in paragraphs if text]
 
 
 def answer(
     question: str, segments: list[Segment], title: str | None, settings: Settings,
     client: httpx.Client,
 ) -> str:
-    if not fits_to_ask(segments, settings):
-        raise TooLongToAsk
+    """Answer `question` from the transcript, asking each part when it does not fit one request.
+
+    The parts' replies go to one more call that keeps only those that answer the question:
+    a small model's own verdict on whether its part covers the question is unreliable.
+    """
     blocks = render_blocks(segments)
-    prompt = _transcript(title, blocks) + f"Question: {question}"
-    data = _post_chat(_body(prompt, _ANSWER_SCHEMA, settings, _ANSWER_SYSTEM), settings, client)
+    budget = settings.num_ctx - RESERVED_TOKENS
+    if _tokens("\n".join(blocks)) <= budget:
+        prompt = _transcript(title, blocks) + f"Question: {question}"
+        paragraphs = _ask(prompt, _ANSWER_SYSTEM, settings, client)
+    else:
+        # _chunks may overshoot its target by 5%, which must still fit the context.
+        notes = "\n".join(
+            f"[{start}] {text}" if start else text
+            for part in _chunks(blocks, budget / 1.05)
+            for start, text in _ask(
+                _transcript(title, part)
+                + f"This is one part of a longer video, from {_span(part)}.\n\nQuestion: {question}",
+                _ANSWER_SYSTEM, settings, client,
+            )
+        )
+        prompt = (
+            f"Video title: {title or 'unknown'}\n\nQuestion: {question}\n\n"
+            f"Notes from each part of the video:\n{notes}"
+        )
+        paragraphs = _ask(prompt, _COMBINE_SYSTEM, settings, client)
     stamps = [_stamp(b) for b in blocks]
-    try:
-        paragraphs = [
-            (str(p["start"]).strip(), str(p["text"]).strip()) for p in data["answer"]
-        ]
-    except (KeyError, TypeError) as e:
-        raise SummaryError(f"Unexpected Ollama response: {str(data)[:200]}") from e
     return "\n\n".join(
-        f"[{_snap_stamp(start, stamps)}] {text}" if start else text
-        for start, text in paragraphs
-        if text
+        f"[{_snap_stamp(start, stamps)}] {text}" if start else text for start, text in paragraphs
     )
 
 

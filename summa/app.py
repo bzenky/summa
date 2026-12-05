@@ -18,9 +18,7 @@ from summa.summarize import (
     MAX_QUESTION_CHARS,
     OllamaUnavailable,
     SummaryError,
-    TooLongToAsk,
     answer,
-    fits_to_ask,
     new_client,
     ollama_state,
 )
@@ -72,12 +70,6 @@ class Ask(BaseModel):
     question: Annotated[
         str, StringConstraints(strip_whitespace=True, min_length=1, max_length=MAX_QUESTION_CHARS)
     ]
-
-
-TOO_LONG = (
-    "This video is too long to ask about yet. Its transcript does not fit the "
-    "model's context, and asking in parts is not built."
-)
 
 
 def _json(job: Job) -> dict:
@@ -176,12 +168,7 @@ def create_app(
     @app.get("/api/jobs/{job_id}/questions")
     def list_questions(job_id: int):
         job = existing(job_id)
-        saved = job.summary and store.transcript(job.id, job.summary.source)
-        return {
-            "questions": [asdict(q) for q in store.questions(job.id)],
-            # Unknown until the transcript is saved; captions jobs from older versions lack it.
-            "fits": fits_to_ask(saved.segments, settings) if saved else None,
-        }
+        return {"questions": [asdict(q) for q in store.questions(job.id)]}
 
     @app.post("/api/jobs/{job_id}/questions", status_code=201)
     def ask(job_id: int, body: Ask):
@@ -201,8 +188,6 @@ def create_app(
             )
             with new_client() as client:
                 reply = answer(body.question, transcript.segments, job.title, settings, client)
-        except TooLongToAsk:
-            raise HTTPException(422, TOO_LONG)
         except youtube.NoCaptions:
             raise HTTPException(502, "YouTube no longer has captions for this video")
         except (youtube.YouTubeBlocked, OllamaUnavailable, SummaryError) as e:

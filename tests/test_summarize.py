@@ -237,7 +237,8 @@ def test_topics_come_back_in_time_order():
         ("01:30", "01:30"),  # exact block stamp is kept
         ("01:47", "01:30"),  # rounded time goes to the block that holds it, not the nearest
         ("02:00", "01:30"),
-        ("1:59:59", "02:01"),  # past the end clamps to the last block
+        ("9:59:59", "02:01"),  # past the end clamps to the last block
+        ("01:38:17", "01:30"),  # past the end with an extra field reads as MM:SS
         ("soon", "00:00"),  # unreadable goes to the first block
         ("", "00:00"),
     ],
@@ -370,13 +371,38 @@ def test_answer_cites_moments_on_transcript_blocks_and_sends_the_question():
     assert "[00:31] price stays" in seen[0]
 
 
-def test_answer_refuses_a_transcript_that_does_not_fit_one_request():
-    from summa.summarize import TooLongToAsk, answer, fits_to_ask
+def ask_parts(part_reply, combined):
+    """A handler for a transcript asked in parts: every part gets `part_reply` with its
+    first block's timestamp, and the combine call gets `combined`."""
+    calls = []
 
     def handler(request):
-        raise AssertionError("an oversized request must not reach Ollama")
+        prompt = json.loads(request.content)["messages"][-1]["content"]
+        calls.append(prompt)
+        if "Notes from each part" in prompt:
+            paragraphs = combined
+        else:
+            paragraphs = [(prompt.split("Transcript (timestamp in brackets):\n[")[1][:5], part_reply)]
+        reply = {"answer": [{"start": s, "text": t} for s, t in paragraphs]}
+        return httpx.Response(200, json={"message": {"content": json.dumps(reply)}})
 
-    long = [Segment(i * 30, "word " * 400) for i in range(200)]
-    assert not fits_to_ask(long, settings())
-    with pytest.raises(TooLongToAsk):
-        answer("q", long, "T", settings(), client_for(handler))
+    return handler, calls
+
+
+# About 3 parts at a 4500-token context: 60 blocks of ~100 tokens each.
+LONG = [Segment(i * 30, "word " * 80) for i in range(60)]
+
+
+def test_long_transcript_is_asked_in_parts_then_combined():
+    from summa.summarize import answer
+
+    handler, calls = ask_parts("Part note.", combined=[("[00:30]", "Early."), ("29:31", "Late."), ("", " ")])
+    text = answer("q?", LONG, "T", settings(num_ctx=4500), client_for(handler))
+    parts, combine = calls[:-1], calls[-1]
+    assert len(parts) >= 3 and all("one part of a longer video" in c for c in parts)
+    assert all(c.endswith("Question: q?") for c in parts)
+    assert "[00:00]" in parts[0] and "[00:00]" not in parts[-1]
+    assert "[29:30]" in parts[-1] and "[29:30]" not in parts[0]
+    assert "Question: q?" in combine and "[00:00] Part note." in combine
+    assert combine.count("Part note.") == len(parts)
+    assert text == "[00:30] Early.\n\n[29:30] Late."
