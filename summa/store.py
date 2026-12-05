@@ -1,3 +1,4 @@
+import dataclasses
 import json
 import sqlite3
 from contextlib import closing, contextmanager
@@ -8,7 +9,7 @@ from pathlib import Path
 
 from summa.progress import Progress
 from summa.summarize import Summary
-from summa.youtube import Metadata, Source, Transcript, parse_video_id
+from summa.youtube import Chapter, Metadata, Source, Transcript, parse_video_id
 
 
 class Status(StrEnum):
@@ -31,6 +32,7 @@ CREATE TABLE IF NOT EXISTS jobs (
     url TEXT NOT NULL,
     title TEXT,
     duration_s INTEGER,
+    chapters_json TEXT,
     status TEXT NOT NULL CHECK(status IN ({", ".join(f"'{s.value}'" for s in Status)})),
     error TEXT,
     progress TEXT,
@@ -77,6 +79,7 @@ class Job:
     url: str
     title: str | None
     duration_s: int | None
+    chapters: tuple[Chapter, ...] | None
     status: Status
     error: str | None
     progress: Progress | None
@@ -98,6 +101,10 @@ class Job:
             url=row["url"],
             title=row["title"],
             duration_s=row["duration_s"],
+            chapters=(
+                tuple(Chapter(**c) for c in json.loads(row["chapters_json"]))
+                if row["chapters_json"] is not None else None
+            ),
             status=Status(row["status"]),
             error=row["error"],
             progress=Progress.from_json(row["progress"]) if row["progress"] else None,
@@ -125,7 +132,7 @@ class Store:
             conn.execute(_SCHEMA)
             conn.execute(_QUESTIONS_SCHEMA)
             columns = {row["name"] for row in conn.execute("PRAGMA table_info(jobs)")}
-            for column in ("progress", "language", "transcript_json", "parts_json"):
+            for column in ("progress", "language", "transcript_json", "parts_json", "chapters_json"):
                 if column not in columns:
                     conn.execute(f"ALTER TABLE jobs ADD COLUMN {column} TEXT")
             if "source" not in columns:
@@ -205,11 +212,15 @@ class Store:
             )
 
     def set_metadata(self, job_id: int, meta: Metadata) -> None:
+        chapters_json = (
+            json.dumps([dataclasses.asdict(c) for c in meta.chapters])
+            if meta.chapters is not None else None
+        )
         with self._conn() as conn:
             conn.execute(
                 "UPDATE jobs SET title=COALESCE(?, title), duration_s=COALESCE(?, duration_s), "
-                "updated_at=? WHERE id=?",
-                (meta.title, meta.duration_s, _now(), job_id),
+                "chapters_json=COALESCE(?, chapters_json), updated_at=? WHERE id=?",
+                (meta.title, meta.duration_s, chapters_json, _now(), job_id),
             )
 
     def set_progress(self, job_id: int, progress: Progress) -> None:

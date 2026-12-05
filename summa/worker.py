@@ -33,14 +33,17 @@ def process(job: Job, store: Store, settings: Settings, client: httpx.Client) ->
             store.finish(job.id, summary, job.model or settings.model)
             return
         title = job.title
-        if title is None or job.duration_s is None:
+        chapters = job.chapters
+        if title is None or job.duration_s is None or chapters is None:
             progress(Progress(Step.FETCHING_INFO))
             meta = youtube.fetch_metadata(job.video_id, settings.cookies)
             store.set_metadata(job.id, meta)
             title = meta.title or title
+            chapters = meta.chapters if meta.chapters is not None else chapters
         transcript = load_transcript(job, store, settings, progress)
         summary = summarize(
             transcript.segments, title, settings, client, progress,
+            chapters=chapters or (),
             saved_parts=store.parts(job.id),
             on_part=lambda key, part: store.save_part(job.id, key, part),
         )

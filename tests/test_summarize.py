@@ -1,5 +1,6 @@
 import dataclasses
 import json
+import re
 
 import httpx
 import pytest
@@ -18,7 +19,7 @@ from summa.summarize import (
     summarize,
     translate,
 )
-from summa.youtube import Segment, Source
+from summa.youtube import Chapter, Segment, Source
 
 
 def settings(num_ctx=16384):
@@ -406,3 +407,41 @@ def test_long_transcript_is_asked_in_parts_then_combined():
     assert "Question: q?" in combine and "[00:00] Part note." in combine
     assert combine.count("Part note.") == len(parts)
     assert text == "[00:30] Early.\n\n[29:30] Late."
+
+
+def part_starts(segs, chapters):
+    calls = []
+
+    def handler(request):
+        calls.append(json.loads(request.content)["messages"][-1]["content"])
+        return reply()
+
+    summarize(segs, "T", settings(num_ctx=32768), client_for(handler), chapters=chapters)
+    return re.findall(r"one part of a longer video, from (\S+) to", "\n".join(calls))
+
+
+def test_parts_end_only_where_a_chapter_ends():
+    segs = [Segment(i * 30, "word " * 100) for i in range(40)]
+    chapters = [Chapter(s, f"c{s}") for s in (0, 95, 400, 610, 790, 1000)]
+    starts = part_starts(segs, chapters)
+    assert len(starts) > 1
+    # A part starts at the first segment of a chapter, never inside one.
+    assert set(starts) <= {"00:00", "02:00", "07:00", "10:30", "13:30", "17:00"}
+    assert part_starts(segs, []) != starts
+
+
+def test_a_chapter_longer_than_a_part_is_split_like_a_video_without_chapters():
+    segs = [Segment(i * 30, "word " * 100) for i in range(40)]
+    assert part_starts(segs, [Chapter(0, "Everything")]) == part_starts(segs, [])
+
+
+def test_chapters_leave_a_short_video_in_one_call():
+    calls = []
+
+    def handler(request):
+        calls.append(request)
+        return reply()
+
+    segs = [Segment(0, "hi"), Segment(200, "there")]
+    summarize(segs, "T", settings(), client_for(handler), chapters=[Chapter(0, "a"), Chapter(100, "b")])
+    assert len(calls) == 1

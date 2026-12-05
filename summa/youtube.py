@@ -92,9 +92,17 @@ class Transcript:
 
 
 @dataclass(frozen=True)
+class Chapter:
+    start: float
+    title: str
+
+
+@dataclass(frozen=True)
 class Metadata:
     title: str | None
     duration_s: int | None
+    # None when the lookup failed; empty when the video has no chapters.
+    chapters: tuple[Chapter, ...] | None
 
 
 def parse_video_id(url_or_id: str) -> str:
@@ -197,12 +205,16 @@ def fetch_metadata(video_id: str, cookies: Path | None = None) -> Metadata:
         with yt_dlp.YoutubeDL(opts) as ydl:
             info = ydl.extract_info(f"https://www.youtube.com/watch?v={video_id}", download=False)
         duration = info.get("duration")
-        return Metadata(info.get("title"), int(duration) if duration is not None else None)
+        chapters = tuple(
+            Chapter(float(c["start_time"]), str(c.get("title") or ""))
+            for c in info.get("chapters") or ()
+        )
+        return Metadata(info.get("title"), int(duration) if duration is not None else None, chapters)
     except Exception as e:
         # The job can still be summarized without a title, but say why it is missing:
         # expired cookies and yt-dlp breakage both land here.
         log.warning("Could not fetch metadata for %s: %s", video_id, e)
-        return Metadata(None, None)
+        return Metadata(None, None, None)
 
 
 def download_audio(video_id: str, directory: Path, cookies: Path | None = None) -> Path:

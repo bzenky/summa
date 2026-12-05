@@ -7,7 +7,7 @@ from summa.config import Settings
 from summa.progress import Progress, Step
 from summa.store import Source, Status, Store, Task
 from summa.summarize import OllamaUnavailable, Summary, Topic
-from summa.youtube import Metadata, NoCaptions, Segment, Track, Transcript
+from summa.youtube import Chapter, Metadata, NoCaptions, Segment, Track, Transcript
 
 URL = "https://youtu.be/aaaaaaaaaaa"
 EN = "English"
@@ -25,7 +25,7 @@ def settings(tmp_path):
 
 @pytest.fixture(autouse=True)
 def no_network(monkeypatch):
-    monkeypatch.setattr(worker.youtube, "fetch_metadata", lambda vid, *_: Metadata("A title", 61))
+    monkeypatch.setattr(worker.youtube, "fetch_metadata", lambda vid, *_: Metadata("A title", 61, ()))
 
 
 EN_AUTO, PT_AUTO = Track("en", True), Track("pt", True)
@@ -309,7 +309,7 @@ def test_failed_metadata_lookup_keeps_the_title_already_stored(store, settings, 
     monkeypatch.setattr(worker, "summarize", lambda *a, **k: Summary([], "s"))
     job = claimed(store)
     worker.process(job, store, settings, client=None)
-    monkeypatch.setattr(worker.youtube, "fetch_metadata", lambda vid, *_: Metadata(None, None))
+    monkeypatch.setattr(worker.youtube, "fetch_metadata", lambda vid, *_: Metadata(None, None, None))
     worker.process(store.requeue(job.id), store, settings, client=None)
     done = store.get(job.id)
     assert (done.title, done.duration_s) == ("A title", 61)
@@ -319,7 +319,7 @@ def test_cookies_setting_reaches_every_youtube_call(store, settings, monkeypatch
     cookies = tmp_path / "cookies.txt"
     settings = dataclasses.replace(settings, cookies=cookies)
     seen, langs = [], []
-    monkeypatch.setattr(worker.youtube, "fetch_metadata", lambda vid, c: seen.append(c) or Metadata("t", 1))
+    monkeypatch.setattr(worker.youtube, "fetch_metadata", lambda vid, c: seen.append(c) or Metadata("t", 1, ()))
     monkeypatch.setattr(
         worker.youtube, "fetch_transcript", lambda vid, c, lang: seen.append(c) or langs.append(lang) or captions(Segment(0, "hi"))
     )
@@ -400,3 +400,29 @@ def test_resummarizing_skips_the_video_info_already_stored(store, settings, monk
 
     monkeypatch.setattr(worker.youtube, "fetch_metadata", forbidden)
     assert resummarize(store, settings, job.id, "Spanish").status is Status.DONE
+
+
+def test_chapters_are_stored_and_reach_summarize(store, settings, monkeypatch):
+    chapters = (Chapter(0, "Intro"), Chapter(95, "Main"))
+    monkeypatch.setattr(worker.youtube, "fetch_metadata", lambda vid, *_: Metadata("t", 1, chapters))
+    monkeypatch.setattr(worker.youtube, "fetch_transcript", lambda *a: captions(Segment(0, "hi")))
+    seen = []
+    monkeypatch.setattr(worker, "summarize", lambda *a, **k: seen.append(k["chapters"]) or Summary([], "s"))
+    job = claimed(store)
+    worker.process(job, store, settings, client=None)
+    assert store.get(job.id).chapters == chapters
+    assert seen == [chapters]
+
+
+def test_a_video_summarized_before_chapters_were_saved_fetches_them_once(store, settings, monkeypatch):
+    fetches_counted(monkeypatch, captions(Segment(0, "hi")))
+    job = claimed(store)
+    store.set_metadata(job.id, Metadata("Old title", 61, None))
+    lookups = []
+    monkeypatch.setattr(
+        worker.youtube, "fetch_metadata", lambda vid, *_: lookups.append(vid) or Metadata(None, None, ())
+    )
+    worker.process(job, store, settings, client=None)
+    resummarize(store, settings, job.id, "Spanish")
+    done = store.get(job.id)
+    assert (len(lookups), done.title, done.chapters) == (1, "Old title", ())

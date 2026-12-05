@@ -4,7 +4,7 @@ import hashlib
 import json
 import logging
 import math
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import asdict, dataclass
 from enum import StrEnum
 
@@ -12,7 +12,7 @@ import httpx
 
 from summa.config import Settings
 from summa.progress import OnProgress, Progress, Step
-from summa.youtube import Segment, Source
+from summa.youtube import Chapter, Segment, Source
 
 BLOCK_SECONDS = 30
 CHARS_PER_TOKEN = 3.5
@@ -337,6 +337,37 @@ def _merge(
     return Summary([t for p in parts for t in p.topics], merged.summary)
 
 
+def _chapter_chunks(
+    segments: list[Segment], chapters: Sequence[Chapter], budget: float
+) -> list[list[str]]:
+    """Split like _chunks, but end parts only where a chapter ends.
+
+    Each chapter's blocks start at the chapter, and a chapter longer than a part is split
+    evenly on its own. Parts are packed up to the even target of _chunks, ending at the
+    chapter boundary nearest to it.
+    """
+    starts = sorted({c.start for c in chapters if c.start > 0})
+    groups: list[list[Segment]] = [[] for _ in range(len(starts) + 1)]
+    for seg in segments:
+        groups[bisect.bisect_right(starts, seg.start)].append(seg)
+    units = [
+        piece
+        for group in groups if group
+        for piece in _chunks(render_blocks(group), budget)
+    ]
+    costs = [sum(_tokens(b) + 1 for b in unit) for unit in units]
+    target = sum(costs) / math.ceil(sum(costs) / budget) if costs else budget
+    chunks: list[list[str]] = [[]]
+    used = 0.0
+    for unit, cost in zip(units, costs):
+        if chunks[-1] and (used + cost > budget * 1.05 or used + cost / 2 > target):
+            chunks.append([])
+            used = 0.0
+        chunks[-1].extend(unit)
+        used += cost
+    return chunks
+
+
 def summarize(
     segments: list[Segment],
     title: str | None,
@@ -345,15 +376,19 @@ def summarize(
     on_progress: OnProgress = lambda update: None,
     saved_parts: Mapping[str, Summary] | None = None,
     on_part: Callable[[str, Summary], None] = lambda key, part: None,
+    chapters: Sequence[Chapter] = (),
 ) -> Summary:
     """Summarize `segments`, in parts when they don't fit one call.
 
-    Each part's raw answer goes to `on_part` under a key derived from its whole request, and
-    a part whose key is in `saved_parts` is reused instead of asked again.
+    With `chapters`, parts end at chapter boundaries. Each part's raw answer goes to
+    `on_part` under a key derived from its whole request, and a part whose key is in
+    `saved_parts` is reused instead of asked again.
     """
     saved_parts = saved_parts or {}
     budget = min(settings.num_ctx - RESERVED_TOKENS, CHUNK_TOKENS)
     chunks = _chunks(render_blocks(segments), budget)
+    if chapters and len(chunks) > 1:
+        chunks = _chapter_chunks(segments, chapters, budget)
     if len(chunks) == 1:
         on_progress(Progress(Step.SUMMARIZING))
         return _in_time_order(_snap(_whole(title, chunks[0], settings, client), chunks[0]))

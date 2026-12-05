@@ -100,7 +100,7 @@ def test_metadata_failure_is_logged_and_leaves_title_unknown(monkeypatch, caplog
             return False
 
     monkeypatch.setattr(yt_dlp, "YoutubeDL", Broken)
-    assert youtube.fetch_metadata(VID) == youtube.Metadata(None, None)
+    assert youtube.fetch_metadata(VID) == youtube.Metadata(None, None, None)
     assert VID in caplog.text
     assert "not a bot" in caplog.text
 
@@ -156,3 +156,34 @@ def test_other_download_errors_pass_through(monkeypatch, tmp_path):
     monkeypatch.setattr(yt_dlp, "YoutubeDL", _ydl_raising("This video is unavailable"))
     with pytest.raises(yt_dlp.utils.DownloadError, match="unavailable"):
         youtube.download_audio(VID, tmp_path)
+
+
+def test_metadata_reads_chapters_and_an_empty_list_means_none(monkeypatch):
+    import yt_dlp
+
+    def fake(info):
+        class YDL:
+            def __init__(self, opts):
+                pass
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *exc):
+                return False
+
+            def extract_info(self, url, download):
+                return info
+
+        return YDL
+
+    monkeypatch.setattr(yt_dlp, "YoutubeDL", fake({
+        "title": "T", "duration": 300.0,
+        "chapters": [{"start_time": 0.0, "end_time": 95.0, "title": "Intro"},
+                     {"start_time": 95.0, "end_time": 300.0, "title": "Main"}],
+    }))
+    assert youtube.fetch_metadata(VID) == youtube.Metadata(
+        "T", 300, (youtube.Chapter(0.0, "Intro"), youtube.Chapter(95.0, "Main"))
+    )
+    monkeypatch.setattr(yt_dlp, "YoutubeDL", fake({"title": "T", "duration": 300.0, "chapters": None}))
+    assert youtube.fetch_metadata(VID).chapters == ()
