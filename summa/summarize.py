@@ -1,6 +1,7 @@
 import bisect
 import dataclasses
 import hashlib
+import itertools
 import json
 import logging
 import math
@@ -150,6 +151,8 @@ def _body(prompt: str, schema: dict, settings: Settings, system: str | None = No
     options = {"num_ctx": settings.num_ctx, "temperature": 0.2, "num_predict": MAX_OUTPUT_TOKENS}
     if settings.num_gpu is not None:
         options["num_gpu"] = settings.num_gpu
+    if settings.seed is not None:
+        options["seed"] = settings.seed
     return {
         "model": settings.model,
         "stream": False,
@@ -273,7 +276,7 @@ def _snap_stamp(stamp: str | None, stamps: list[str]) -> str:
     return stamps[max(0, bisect.bisect_right([_seconds(s) for s in stamps], seconds) - 1)]
 
 
-def _snap(summary: Summary, blocks: list[str]) -> Summary:
+def _snap(summary: Summary, blocks: list[str], on_snap: Callable[[int], None]) -> Summary:
     """Move each topic's start onto the block of `blocks` that holds it.
 
     A time between two blocks goes to the earlier one, since that block's text covers it.
@@ -290,6 +293,7 @@ def _snap(summary: Summary, blocks: list[str]) -> Summary:
             "Snapped %d of %d topic timestamps to transcript blocks (%s)",
             moved, len(topics), _span(blocks),
         )
+    on_snap(moved)
     return dataclasses.replace(summary, topics=topics)
 
 
@@ -338,34 +342,53 @@ def _merge(
 
 
 def _chapter_chunks(
-    segments: list[Segment], chapters: Sequence[Chapter], budget: float
+    segments: list[Segment], chapters: Sequence[Chapter], budget: float, parts: int
 ) -> list[list[str]]:
-    """Split like _chunks, but end parts only where a chapter ends.
+    """Split into `parts` parts, each within budget, ending as many as possible at chapters.
 
-    Each chapter's blocks start at the chapter, and a chapter longer than a part is split
-    evenly on its own. Parts are packed up to the even target of _chunks, ending at the
-    chapter boundary nearest to it.
+    Each chapter's blocks start at the chapter. Among the splits with the most cuts on
+    chapter boundaries, the one closest to an even split wins. A cut that no boundary can
+    take goes inside a chapter. When no split into `parts` fits, one more part is tried.
     """
     starts = sorted({c.start for c in chapters if c.start > 0})
     groups: list[list[Segment]] = [[] for _ in range(len(starts) + 1)]
     for seg in segments:
         groups[bisect.bisect_right(starts, seg.start)].append(seg)
-    units = [
-        piece
-        for group in groups if group
-        for piece in _chunks(render_blocks(group), budget)
-    ]
-    costs = [sum(_tokens(b) + 1 for b in unit) for unit in units]
-    target = sum(costs) / math.ceil(sum(costs) / budget) if costs else budget
-    chunks: list[list[str]] = [[]]
-    used = 0.0
-    for unit, cost in zip(units, costs):
-        if chunks[-1] and (used + cost > budget * 1.05 or used + cost / 2 > target):
-            chunks.append([])
-            used = 0.0
-        chunks[-1].extend(unit)
-        used += cost
-    return chunks
+    blocks: list[str] = []
+    boundaries = set()
+    for group in groups:
+        if group:
+            boundaries.add(len(blocks))
+            blocks += render_blocks(group)
+    # cum[i] is the cost of blocks[:i], so a cut before block i ends a part at cum[i].
+    cum = list(itertools.accumulate((_tokens(b) + 1 for b in blocks), initial=0.0))
+    cap = budget * 1.05
+    for n in range(parts, len(blocks) + 1):
+        # best[i] = (cuts off a chapter boundary, distance from the even cuts, previous cut)
+        # for the best way to end the parts so far just before block i.
+        best: dict[int, tuple[int, float, int]] = {0: (0, 0.0, -1)}
+        trail = []
+        for k in range(1, n + 1):
+            ideal = cum[-1] * k / n
+            ends = [len(blocks)] if k == n else range(1, len(blocks))
+            step = {}
+            for i in ends:
+                options = [
+                    (off + (i not in boundaries and k < n), dist + abs(cum[i] - ideal), j)
+                    for j, (off, dist, _) in best.items()
+                    if j < i and cum[i] - cum[j] <= cap
+                ]
+                if options:
+                    step[i] = min(options)
+            trail.append(step)
+            best = step
+        if len(blocks) in best:
+            cuts = [len(blocks)]
+            for step in reversed(trail):
+                cuts.append(step[cuts[-1]][2])
+            cuts.reverse()
+            return [blocks[a:b] for a, b in zip(cuts, cuts[1:])]
+    return [blocks]
 
 
 def summarize(
@@ -377,21 +400,23 @@ def summarize(
     saved_parts: Mapping[str, Summary] | None = None,
     on_part: Callable[[str, Summary], None] = lambda key, part: None,
     chapters: Sequence[Chapter] = (),
+    on_snap: Callable[[int], None] = lambda moved: None,
 ) -> Summary:
     """Summarize `segments`, in parts when they don't fit one call.
 
     With `chapters`, parts end at chapter boundaries. Each part's raw answer goes to
     `on_part` under a key derived from its whole request, and a part whose key is in
-    `saved_parts` is reused instead of asked again.
+    `saved_parts` is reused instead of asked again. `on_snap` gets the number of topic
+    timestamps each request's answer had wrong.
     """
     saved_parts = saved_parts or {}
     budget = min(settings.num_ctx - RESERVED_TOKENS, CHUNK_TOKENS)
     chunks = _chunks(render_blocks(segments), budget)
     if chapters and len(chunks) > 1:
-        chunks = _chapter_chunks(segments, chapters, budget)
+        chunks = _chapter_chunks(segments, chapters, budget, len(chunks))
     if len(chunks) == 1:
         on_progress(Progress(Step.SUMMARIZING))
-        return _in_time_order(_snap(_whole(title, chunks[0], settings, client), chunks[0]))
+        return _in_time_order(_snap(_whole(title, chunks[0], settings, client), chunks[0], on_snap))
     per_part = min(4, max(2, math.ceil(TOTAL_TOPICS / len(chunks))))
     parts = []
     for i, chunk in enumerate(chunks, 1):
@@ -401,7 +426,7 @@ def summarize(
         if (part := saved_parts.get(key)) is None:
             part = _send(body, settings, client)
             on_part(key, part)
-        parts.append(_snap(part, chunk))
+        parts.append(_snap(part, chunk, on_snap))
     on_progress(Progress(Step.WRITING_SUMMARY))
     return _in_time_order(_merge(title, chunks, parts, settings, client))
 

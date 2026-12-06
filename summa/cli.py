@@ -1,9 +1,10 @@
 import argparse
+import dataclasses
 import sys
 
 from summa.config import Settings
 from summa.store import Job, Source, Status, Store
-from summa.summarize import new_client
+from summa.summarize import OllamaUnavailable, SummaryError, new_client
 from summa.worker import process
 
 
@@ -50,6 +51,41 @@ def _show(store: Store, args) -> int:
         print(f"No job {args.id}", file=sys.stderr)
         return 1
     _print_job(job)
+    return 0
+
+
+def _eval(store: Store, args) -> int:
+    from summa import evals
+
+    settings = Settings.from_env()
+    directory = settings.db_path.parent / "evals"
+    if args.compare:
+        a, b = (evals.load(evals.find(name, directory)) for name in args.compare)
+        print(f"{a['label'] or 'A'} ({a['model']}, {a['commit']}) → "
+              f"{b['label'] or 'B'} ({b['model']}, {b['commit']})\n")
+        print(evals.compare(a, b))
+        return 0
+    rows = []
+
+    def show(result) -> None:
+        row = (result.title or result.video_id, evals.cells(dataclasses.asdict(result.score)))
+        print(f"  {row[0]}: {'  '.join(row[1])}", flush=True)
+        rows.append(row)
+
+    print(f"Summarizing saved transcripts with {settings.model}...", flush=True)
+    try:
+        with new_client() as client:
+            results = evals.run(
+                store, settings, client, args.video, not args.ignore_chapters, on_result=show
+            )
+    except (OllamaUnavailable, SummaryError) as e:
+        print(f"Eval stopped: {e}", file=sys.stderr)
+        return 1
+    if not results:
+        print("No saved transcripts to evaluate.", file=sys.stderr)
+        return 1
+    path = evals.save(results, settings, args.label, directory)
+    print(f"\n{evals.table(rows)}\n\nSaved to {path}")
     return 0
 
 
@@ -106,6 +142,15 @@ def main(argv: list[str] | None = None) -> int:
     show = sub.add_parser("show", help="show one job")
     show.add_argument("id", type=int)
     show.set_defaults(func=_show)
+    ev = sub.add_parser("eval", help="score summaries of the saved transcripts")
+    ev.add_argument("--video", action="append", default=[], metavar="ID",
+                    help="only this video (repeatable)")
+    ev.add_argument("--label", default="", help="name for this run's results file")
+    ev.add_argument("--ignore-chapters", action="store_true",
+                    help="split long videos evenly even when they have chapters")
+    ev.add_argument("--compare", nargs=2, metavar=("BEFORE", "AFTER"),
+                    help="compare two saved runs instead of running one")
+    ev.set_defaults(func=_eval)
     serve = sub.add_parser("serve", help="run the web page and worker")
     serve.add_argument("--host", default="127.0.0.1")
     serve.add_argument("--port", type=int, default=8000)

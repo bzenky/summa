@@ -424,15 +424,23 @@ def test_parts_end_only_where_a_chapter_ends():
     segs = [Segment(i * 30, "word " * 100) for i in range(40)]
     chapters = [Chapter(s, f"c{s}") for s in (0, 95, 400, 610, 790, 1000)]
     starts = part_starts(segs, chapters)
-    assert len(starts) > 1
+    assert len(starts) == len(part_starts(segs, [])) > 1
     # A part starts at the first segment of a chapter, never inside one.
     assert set(starts) <= {"00:00", "02:00", "07:00", "10:30", "13:30", "17:00"}
     assert part_starts(segs, []) != starts
 
 
-def test_a_chapter_longer_than_a_part_is_split_like_a_video_without_chapters():
+def test_a_chapter_longer_than_a_part_is_cut_inside_without_adding_parts():
     segs = [Segment(i * 30, "word " * 100) for i in range(40)]
-    assert part_starts(segs, [Chapter(0, "Everything")]) == part_starts(segs, [])
+    assert len(part_starts(segs, [Chapter(0, "Everything")])) == len(part_starts(segs, []))
+
+
+def test_a_cut_stays_inside_a_chapter_when_the_boundary_would_overfill_a_part():
+    segs = [Segment(i * 30, "word " * 100) for i in range(26)]
+    # Two parts; the only boundary, at 1:00, would leave the second part over budget.
+    starts = part_starts(segs, [Chapter(0, "a"), Chapter(60, "b")])
+    assert len(starts) == len(part_starts(segs, [])) == 2
+    assert starts[1] != "01:00"
 
 
 def test_chapters_leave_a_short_video_in_one_call():
@@ -445,3 +453,15 @@ def test_chapters_leave_a_short_video_in_one_call():
     segs = [Segment(0, "hi"), Segment(200, "there")]
     summarize(segs, "T", settings(), client_for(handler), chapters=[Chapter(0, "a"), Chapter(100, "b")])
     assert len(calls) == 1
+
+
+def test_a_seed_is_sent_only_when_set():
+    bodies = []
+
+    def handler(request):
+        bodies.append(json.loads(request.content))
+        return reply()
+
+    summarize([Segment(0, "hi")], None, settings(), client_for(handler))
+    summarize([Segment(0, "hi")], None, dataclasses.replace(settings(), seed=7), client_for(handler))
+    assert "seed" not in bodies[0]["options"] and bodies[1]["options"]["seed"] == 7

@@ -28,6 +28,8 @@ class Settings:
     whisper_model: str = "small"
     ollama_timeout_s: int = 600
     cookies: Path | None = None
+    # Fixed only by `summa eval`, so that unchanged input gives unchanged summaries.
+    seed: int | None = None
 
     def __post_init__(self):
         if self.num_ctx < MIN_NUM_CTX:

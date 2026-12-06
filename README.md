@@ -110,6 +110,29 @@ summa show ID       # print a summary
 
 `run` and `add` take `--lang LANGUAGE` (or `--lang auto` for the video's language). Without the service, `summa` is not on your PATH, so use `.venv/bin/summa` (`.venv\Scripts\summa` on Windows).
 
+### Compare changes with `summa eval`
+
+Before and after changing the model, a prompt or `SUMMA_NUM_CTX`, run `summa eval` to summarize every video that has a saved transcript and score the results:
+
+```
+summa eval --label before          # run, then change something
+summa eval --label after
+summa eval --compare before after  # each score as before → after
+```
+
+| Column | Meaning |
+|---|---|
+| time | how long summarizing took |
+| parts | requests a long video was split into |
+| topics | topics in the summary |
+| snaps | topic timestamps the model got wrong, which summa moved onto the transcript |
+| gap | the longest stretch of the video with no topic |
+| chapters | for videos with chapters, how many got a topic of their own |
+
+The transcripts come from summa's database, and each run is saved with its summaries in `evals/` next to it (`~/.local/share/summa/evals/`). Nothing goes to YouTube, except a one-time chapter lookup for videos summarized before summa stored chapters. A full run summarizes every saved video, so it can take a while. `--video ID` runs only some of them, and `--ignore-chapters` splits long videos evenly to measure what chapters change.
+
+Each run asks Ollama with a fixed seed, so most of the difference between two runs comes from what you changed. Runs are still not perfectly repeatable, especially after Ollama restarts, so treat a change of one topic or one chapter on a single video as noise. A video your change can't affect shows how much noise there is.
+
 `summa serve` listens on `127.0.0.1:8000`. It refuses requests sent from other websites, and requests that reach it under any name other than `localhost` or `127.0.0.1`. `--host 0.0.0.0` opens it to your network with **no authentication**: anyone who can reach the port can read, add, cancel and delete jobs.
 
 ## Configuration
@@ -130,7 +153,7 @@ Environment variables, set via `systemctl --user edit summa` or in the shell bef
 
 ## How it works
 
-summa fetches metadata with `yt-dlp` and captions with `youtube-transcript-api`, groups captions into 30-second timestamped blocks, and sends them to the model. Long transcripts are split into parts, each giving its own topics, and a final call writes the summary. All calls use Ollama's structured JSON output.
+summa fetches metadata with `yt-dlp` and captions with `youtube-transcript-api`, groups captions into 30-second timestamped blocks, and sends them to the model. Long transcripts are split into parts, each giving its own topics, and a final call writes the summary. When the video has chapters, parts end where a chapter ends. All calls use Ollama's structured JSON output.
 
 ## Limitations
 
