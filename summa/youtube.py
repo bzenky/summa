@@ -18,6 +18,7 @@ from youtube_transcript_api import (
 )
 
 _ID = re.compile(r"[A-Za-z0-9_-]{11}")
+_LIST_ID = re.compile(r"[A-Za-z0-9_-]{2,64}")
 log = logging.getLogger(__name__)
 
 _HOSTS = {"youtube.com", "www.youtube.com", "m.youtube.com", "music.youtube.com"}
@@ -125,6 +126,55 @@ def parse_video_id(url_or_id: str) -> str:
     if candidate and _ID.fullmatch(candidate):
         return candidate
     raise ValueError(f"Not a YouTube video URL or id: {url_or_id!r}")
+
+
+def parse_playlist_id(url: str) -> str | None:
+    """The list id of a playlist page link, or None for anything else.
+
+    A video link that also names a playlist (`watch?v=...&list=...`) is not a playlist
+    link: it summarizes just that video.
+    """
+    s = url.strip()
+    if "://" not in s:
+        s = "https://" + s
+    u = urlparse(s)
+    if (u.hostname or "").lower() not in _HOSTS or u.path.rstrip("/") != "/playlist":
+        return None
+    list_id = parse_qs(u.query).get("list", [None])[0]
+    return list_id if list_id and _LIST_ID.fullmatch(list_id) else None
+
+
+@dataclass(frozen=True)
+class Playlist:
+    title: str | None
+    video_ids: list[str]
+
+
+# Entries YouTube still lists in a playlist but cannot play.
+_UNAVAILABLE = {"[Private video]", "[Deleted video]"}
+# Enough for any playlist worth summarizing, while bounding the pages fetched.
+_PLAYLIST_LIMIT = 500
+
+
+def fetch_playlist(list_id: str, cookies: Path | None = None) -> Playlist:
+    """The playable videos of a playlist, in order, from one listing without opening each."""
+    import yt_dlp
+
+    opts = _ydl_opts(cookies, extract_flat="in_playlist", playlistend=_PLAYLIST_LIMIT)
+    try:
+        with yt_dlp.YoutubeDL(opts) as ydl:
+            info = ydl.extract_info(
+                f"https://www.youtube.com/playlist?list={list_id}", download=False
+            )
+    except yt_dlp.utils.DownloadError as e:
+        if _BOT_CHECK in str(e):
+            raise YouTubeBlocked(cookies) from e
+        raise ValueError(f"Could not read the playlist: {e}") from e
+    ids = [
+        e["id"] for e in info.get("entries") or ()
+        if e and _ID.fullmatch(e.get("id") or "") and e.get("title") not in _UNAVAILABLE
+    ]
+    return Playlist(info.get("title"), ids)
 
 
 def _session(cookies: Path | None) -> requests.Session | None:

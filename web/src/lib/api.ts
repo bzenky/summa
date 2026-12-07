@@ -98,6 +98,26 @@ export const getStatus = () => request<{ model: string; ollama: OllamaState }>('
 export const addJob = (url: string, language: string, source: Source) =>
   request<Job>('/jobs', json({ url, language, source }));
 
+export interface PlaylistResult {
+  title: string | null;
+  queued: number;
+  skipped: number;
+  remaining: number;
+}
+
+export const addPlaylist = (url: string, language: string, source: Source) =>
+  request<PlaylistResult>('/playlists', json({ url, language, source }));
+
+/** A playlist page link. A video link that also names a playlist summarizes just that video. */
+export function isPlaylistLink(link: string): boolean {
+  try {
+    const u = new URL(link.includes('://') ? link : `https://${link}`);
+    return u.pathname.replace(/\/$/, '') === '/playlist' && u.searchParams.has('list');
+  } catch {
+    return false;
+  }
+}
+
 export interface Requeue {
   language?: string;
   source?: Source;

@@ -11,6 +11,7 @@
 - Key topics in order, each with a timestamp. Click one to seek the embedded player.
 - A short summary in the language you choose, or the video's own.
 - A background queue (SQLite) that survives restarts, with live progress.
+- Paste a playlist link (`youtube.com/playlist?list=...`) to queue its videos, up to 25 per paste. Videos already in your history are skipped, so pasting the same link again queues the next ones or any you added to the playlist since. A video link that is also in a playlist (`watch?v=...&list=...`) queues only that video. Private playlists such as Watch Later need [cookies](#youtube-asks-to-sign-in).
 - A web UI with searchable history, and a CLI over the same database.
 - A header badge shows the model and whether Ollama is running and has it pulled.
 - Re-summarize a video after changing the model, prompts or language. summa keeps each video's captions and audio transcript, so a re-summarize reads them from disk instead of YouTube, unless the new language has its own caption track.
@@ -103,7 +104,7 @@ CLI:
 
 ```
 summa run URL       # summarize now and print
-summa add URL...    # queue for the service
+summa add URL...    # queue videos or playlists for the service
 summa list          # list saved videos
 summa show ID       # print a summary
 ```

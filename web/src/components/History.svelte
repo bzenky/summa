@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { addJob, getConfig, listJobs, type Job, type Source } from '../lib/api';
+  import { addJob, addPlaylist, getConfig, isPlaylistLink, listJobs, type Job, type Source } from '../lib/api';
   import { searchText } from '../lib/format';
   import { t } from '../lib/i18n';
   import { isActiveStatus, startPolling, type Poller } from '../lib/poll';
@@ -24,6 +24,7 @@
   let url = $state('');
   let adding = $state(false);
   let addError = $state('');
+  let addNote = $state('');
   let language = $state('');
   let source = $state<Source>('captions');
   let serverDefault = $state('');
@@ -80,8 +81,13 @@
     if (!link || adding) return;
     adding = true;
     rememberLanguage(language);
+    addNote = '';
     try {
-      await addJob(link, language, source);
+      if (isPlaylistLink(link)) {
+        addNote = t.home.playlistQueued(await addPlaylist(link, language, source));
+      } else {
+        await addJob(link, language, source);
+      }
       url = '';
       addError = '';
     } catch (error) {
@@ -122,6 +128,9 @@
   {/if}
   {#if addError}
     <p class="error note" role="alert">{addError}</p>
+  {/if}
+  {#if addNote}
+    <p class="muted note" role="status">{addNote}</p>
   {/if}
 </form>
 

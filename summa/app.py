@@ -10,7 +10,7 @@ from fastapi.responses import HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, StringConstraints
 
-from summa import youtube
+from summa import playlists, youtube
 from summa.config import Settings
 from summa.store import Job, Source, Status, Store, Task
 from summa.summarize import (
@@ -123,6 +123,19 @@ def create_app(
             raise HTTPException(400, str(e))
         worker.wake()
         return _json(job)
+
+    @app.post("/api/playlists", status_code=201)
+    def add_playlist(body: NewJob):
+        try:
+            result = playlists.queue(
+                store, body.url, body.language or settings.language, body.source, settings.cookies
+            )
+        except ValueError as e:
+            raise HTTPException(400, str(e))
+        except youtube.YouTubeBlocked as e:
+            raise HTTPException(502, str(e))
+        worker.wake()
+        return dataclasses.asdict(result)
 
     @app.get("/api/config")
     def get_config():

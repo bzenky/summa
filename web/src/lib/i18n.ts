@@ -1,4 +1,4 @@
-import type { Progress, Status } from './api';
+import type { PlaylistResult, Progress, Status } from './api';
 
 const en = {
   loading: 'Loading',
@@ -69,6 +69,17 @@ const en = {
     active: 'Active',
     empty: 'Nothing here yet. Paste a link above.',
     noMatch: 'No videos match.',
+    playlistQueued: ({ title, queued, skipped, remaining }: PlaylistResult): string => {
+      const from = title ? ` from “${title}”` : '';
+      const parts = [
+        queued
+          ? `Queued ${queued} ${queued === 1 ? 'video' : 'videos'}${from}.`
+          : `Nothing new to queue${from}.`,
+      ];
+      if (skipped) parts.push(`${skipped} already in your history.`);
+      if (remaining) parts.push(`${remaining} more left: paste the link again to queue them.`);
+      return parts.join(' ');
+    },
   },
 
   card: {
@@ -195,6 +206,17 @@ const ptBR: Messages = {
     active: 'Ativos',
     empty: 'Nada aqui ainda. Cole um link acima.',
     noMatch: 'Nenhum vídeo encontrado.',
+    playlistQueued: ({ title, queued, skipped, remaining }: PlaylistResult): string => {
+      const from = title ? ` de “${title}”` : '';
+      const parts = [
+        queued
+          ? `${queued} ${queued === 1 ? 'vídeo adicionado' : 'vídeos adicionados'} à fila${from}.`
+          : `Nada novo para adicionar${from}.`,
+      ];
+      if (skipped) parts.push(`${skipped} já ${skipped === 1 ? 'está' : 'estão'} no seu histórico.`);
+      if (remaining) parts.push(`Faltam ${remaining}: cole o link de novo para adicioná-los.`);
+      return parts.join(' ');
+    },
   },
 
   card: {

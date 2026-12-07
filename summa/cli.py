@@ -2,6 +2,7 @@ import argparse
 import dataclasses
 import sys
 
+from summa import playlists, youtube
 from summa.config import Settings
 from summa.store import Job, Source, Status, Store
 from summa.summarize import OllamaUnavailable, SummaryError, new_client
@@ -22,9 +23,15 @@ def _print_job(job: Job) -> None:
 
 
 def _add(store: Store, args) -> int:
+    settings = Settings.from_env()
     for url in args.urls:
-        job = store.enqueue(url, args.lang, args.source)
-        print(f"{job.id}\t{job.status}\t{job.video_id}")
+        if youtube.parse_playlist_id(url):
+            r = playlists.queue(store, url, args.lang, args.source, settings.cookies)
+            print(f"{r.title or url}: queued {r.queued}, already summarized {r.skipped}, "
+                  f"left for the next run {r.remaining}")
+        else:
+            job = store.enqueue(url, args.lang, args.source)
+            print(f"{job.id}\t{job.status}\t{job.video_id}")
     return 0
 
 
@@ -128,7 +135,7 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="summa", description="Local YouTube summarizer")
     default_language = settings.language
     sub = parser.add_subparsers(dest="command", required=True)
-    add = sub.add_parser("add", help="queue videos for the server's worker")
+    add = sub.add_parser("add", help="queue videos or playlists for the server's worker")
     add.add_argument("urls", nargs="+")
     add.add_argument("--lang", default=default_language, help="summary language, or 'auto'")
     _source_flag(add)
