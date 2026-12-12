@@ -3,7 +3,7 @@ import dataclasses
 import sys
 
 from summa import playlists, youtube
-from summa.config import Settings
+from summa.config import Length, Settings
 from summa.store import Job, Source, Status, Store
 from summa.summarize import OllamaUnavailable, SummaryError, new_client
 from summa.worker import process
@@ -26,18 +26,18 @@ def _add(store: Store, args) -> int:
     settings = Settings.from_env()
     for url in args.urls:
         if youtube.parse_playlist_id(url):
-            r = playlists.queue(store, url, args.lang, args.source, settings.cookies)
+            r = playlists.queue(store, url, args.lang, args.source, args.length, settings.cookies)
             print(f"{r.title or url}: queued {r.queued}, already summarized {r.skipped}, "
                   f"left for the next run {r.remaining}")
         else:
-            job = store.enqueue(url, args.lang, args.source)
+            job = store.enqueue(url, args.lang, args.source, args.length)
             print(f"{job.id}\t{job.status}\t{job.video_id}")
     return 0
 
 
 def _run(store: Store, args) -> int:
     settings = Settings.from_env()
-    job = store.enqueue(args.url, args.lang, args.source)
+    job = store.enqueue(args.url, args.lang, args.source, args.length)
     if claimed := store.claim(job.id):
         with new_client() as client:
             process(claimed, store, settings, client)
@@ -64,7 +64,7 @@ def _show(store: Store, args) -> int:
 def _eval(store: Store, args) -> int:
     from summa import evals
 
-    settings = Settings.from_env()
+    settings = dataclasses.replace(Settings.from_env(), length=args.length)
     directory = settings.db_path.parent / "evals"
     if args.compare:
         a, b = (evals.load(evals.find(name, directory)) for name in args.compare)
@@ -79,7 +79,7 @@ def _eval(store: Store, args) -> int:
         print(f"  {row[0]}: {'  '.join(row[1])}", flush=True)
         rows.append(row)
 
-    print(f"Summarizing saved transcripts with {settings.model}...", flush=True)
+    print(f"Summarizing saved transcripts with {settings.model} ({settings.length})...", flush=True)
     try:
         with new_client() as client:
             results = evals.run(
@@ -126,6 +126,13 @@ def _source_flag(parser: argparse.ArgumentParser) -> None:
     )
 
 
+def _length_flag(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument(
+        "--length", type=Length, choices=list(Length), default=Length.STANDARD,
+        help="how much the summary holds (default: standard)",
+    )
+
+
 def main(argv: list[str] | None = None) -> int:
     try:
         settings = Settings.from_env()
@@ -139,11 +146,13 @@ def main(argv: list[str] | None = None) -> int:
     add.add_argument("urls", nargs="+")
     add.add_argument("--lang", default=default_language, help="summary language, or 'auto'")
     _source_flag(add)
+    _length_flag(add)
     add.set_defaults(func=_add)
     run = sub.add_parser("run", help="summarize one video now, without a server")
     run.add_argument("url")
     run.add_argument("--lang", default=default_language, help="summary language, or 'auto'")
     _source_flag(run)
+    _length_flag(run)
     run.set_defaults(func=_run)
     sub.add_parser("list", help="list saved jobs").set_defaults(func=_list)
     show = sub.add_parser("show", help="show one job")
@@ -155,6 +164,7 @@ def main(argv: list[str] | None = None) -> int:
     ev.add_argument("--label", default="", help="name for this run's results file")
     ev.add_argument("--ignore-chapters", action="store_true",
                     help="split long videos evenly even when they have chapters")
+    _length_flag(ev)
     ev.add_argument("--compare", nargs=2, metavar=("BEFORE", "AFTER"),
                     help="compare two saved runs instead of running one")
     ev.set_defaults(func=_eval)

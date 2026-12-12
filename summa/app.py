@@ -11,7 +11,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, StringConstraints
 
 from summa import playlists, youtube
-from summa.config import Settings
+from summa.config import Length, Settings
 from summa.store import Job, Source, Status, Store, Task
 from summa.summarize import (
     AUTO_LANGUAGE,
@@ -58,11 +58,13 @@ class NewJob(BaseModel):
     url: str
     language: Language | None = None
     source: Source = Source.CAPTIONS
+    length: Length = Length.STANDARD
 
 
 class Requeue(BaseModel):
     language: Language | None = None
     source: Source | None = None
+    length: Length | None = None
     translate: bool = False
 
 
@@ -118,7 +120,7 @@ def create_app(
     @app.post("/api/jobs", status_code=201)
     def add_job(body: NewJob):
         try:
-            job = store.enqueue(body.url, body.language or settings.language, body.source)
+            job = store.enqueue(body.url, body.language or settings.language, body.source, body.length)
         except ValueError as e:
             raise HTTPException(400, str(e))
         worker.wake()
@@ -128,7 +130,8 @@ def create_app(
     def add_playlist(body: NewJob):
         try:
             result = playlists.queue(
-                store, body.url, body.language or settings.language, body.source, settings.cookies
+                store, body.url, body.language or settings.language, body.source, body.length,
+                settings.cookies,
             )
         except ValueError as e:
             raise HTTPException(400, str(e))
@@ -171,8 +174,10 @@ def create_app(
                 raise HTTPException(400, "Choose a language to translate into")
             if body.source not in (None, current.summary.source):
                 raise HTTPException(400, "Translating keeps the transcript source")
+            if body.length not in (None, current.summary.length):
+                raise HTTPException(400, "Translating keeps the summary length")
             task = Task.TRANSLATE
-        job = store.requeue(job_id, body.language, body.source, task)
+        job = store.requeue(job_id, body.language, body.source, task, body.length)
         if job is None:
             raise HTTPException(409, "Job is already queued or running")
         worker.wake()

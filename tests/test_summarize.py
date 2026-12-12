@@ -5,7 +5,7 @@ import re
 import httpx
 import pytest
 
-from summa.config import Settings
+from summa.config import Length, Settings
 from summa.progress import Progress, Step
 from summa.summarize import (
     MAX_OUTPUT_TOKENS,
@@ -465,3 +465,61 @@ def test_a_seed_is_sent_only_when_set():
     summarize([Segment(0, "hi")], None, settings(), client_for(handler))
     summarize([Segment(0, "hi")], None, dataclasses.replace(settings(), seed=7), client_for(handler))
     assert "seed" not in bodies[0]["options"] and bodies[1]["options"]["seed"] == 7
+
+
+def bodies_for(segs, length):
+    seen = []
+
+    def handler(request):
+        seen.append(json.loads(request.content))
+        return reply()
+
+    summarize(segs, "T", dataclasses.replace(settings(), length=length), client_for(handler))
+    return seen
+
+
+@pytest.mark.parametrize(
+    "length, topics, paragraphs, explanation",
+    [
+        (Length.SHORT, 5, (1, 1), "a one-line explanation"),
+        (Length.STANDARD, 12, (2, 4), "a one-line explanation"),
+        (Length.DETAILED, 18, (4, 6), "two or three sentences"),
+    ],
+)
+def test_length_sets_the_topics_paragraphs_and_explanations_asked_for(length, topics, paragraphs, explanation):
+    [body] = bodies_for([Segment(0, "hello")], length)
+    props = body["format"]["properties"]
+    assert props["topics"]["maxItems"] == topics
+    assert (props["summary"]["minItems"], props["summary"]["maxItems"]) == paragraphs
+    assert explanation in body["messages"][0]["content"]
+
+
+@pytest.mark.parametrize(
+    "length, part_topics, part_paragraphs, merge_paragraphs",
+    [(Length.SHORT, 1, 1, (1, 1)), (Length.STANDARD, 2, 1, (2, 4)), (Length.DETAILED, 3, 2, (4, 6))],
+)
+def test_length_shapes_each_part_and_the_combined_summary(length, part_topics, part_paragraphs, merge_paragraphs):
+    segs = [Segment(i * 30, "word " * 120) for i in range(120)]
+    *parts, merge = bodies_for(segs, length)
+    assert len(parts) > 6
+    for body in parts:
+        props = body["format"]["properties"]
+        assert props["topics"]["maxItems"] == part_topics
+        assert props["summary"]["minItems"] == props["summary"]["maxItems"] == part_paragraphs
+    summary = merge["format"]["properties"]["summary"]
+    assert (summary["minItems"], summary["maxItems"]) == merge_paragraphs
+
+
+def test_summary_records_its_length_and_old_summaries_read_as_standard():
+    detailed = Summary([], "s", length=Length.DETAILED)
+    assert Summary.from_json(detailed.to_json()).length is Length.DETAILED
+    assert Summary.from_json('{"topics": [], "summary": "s"}').length is Length.STANDARD
+
+
+def test_brackets_around_a_right_timestamp_are_removed_but_not_counted_as_a_snap():
+    segs = [Segment(0, "a"), Segment(90, "b")]
+    topics = [{"title": "T", "explanation": "e", "start": "[01:30]"}, {"title": "U", "explanation": "e", "start": "01:47"}]
+    snaps = []
+    result = summarize(segs, None, settings(), client_for(lambda r: reply(topics)), on_snap=snaps.append)
+    assert [t.start for t in result.topics] == ["01:30", "01:30"]
+    assert snaps == [1]

@@ -11,7 +11,7 @@ from enum import StrEnum
 
 import httpx
 
-from summa.config import Settings
+from summa.config import Length, Settings
 from summa.progress import OnProgress, Progress, Step
 from summa.youtube import Chapter, Segment, Source
 
@@ -20,7 +20,6 @@ CHARS_PER_TOKEN = 3.5
 RESERVED_TOKENS = 3000
 MAX_OUTPUT_TOKENS = 2000
 CHUNK_TOKENS = 2000
-TOTAL_TOPICS = 12
 AUTO_LANGUAGE = "auto"
 
 log = logging.getLogger(__name__)
@@ -32,6 +31,39 @@ class OllamaUnavailable(Exception):
 
 class SummaryError(Exception):
     pass
+
+
+@dataclass(frozen=True)
+class Shape:
+    """How much a summary of one length holds."""
+    topics: int
+    # Topics asked of each part of a long video, before and after spreading `topics` over them.
+    part_topics: tuple[int, int]
+    paragraphs: tuple[int, int]
+    # The paragraphs and explanations as the prompts ask for them.
+    paragraphs_text: str
+    part_paragraphs: int
+    part_paragraphs_text: str
+    explanation_text: str
+
+
+SHAPES = {
+    Length.SHORT: Shape(
+        topics=5, part_topics=(1, 2), paragraphs=(1, 1), paragraphs_text="one short paragraph",
+        part_paragraphs=1, part_paragraphs_text="one short paragraph",
+        explanation_text="a one-line explanation",
+    ),
+    Length.STANDARD: Shape(
+        topics=12, part_topics=(2, 4), paragraphs=(2, 4), paragraphs_text="2 to 4 short paragraphs",
+        part_paragraphs=1, part_paragraphs_text="one short paragraph",
+        explanation_text="a one-line explanation",
+    ),
+    Length.DETAILED: Shape(
+        topics=18, part_topics=(3, 6), paragraphs=(4, 6), paragraphs_text="4 to 6 paragraphs",
+        part_paragraphs=2, part_paragraphs_text="two paragraphs",
+        explanation_text="an explanation of two or three sentences",
+    ),
+}
 
 
 @dataclass(frozen=True)
@@ -49,6 +81,7 @@ class Summary:
     source: Source = Source.CAPTIONS
     # The language of the transcript it was made from, as a code like "pt" or "en-US".
     video_language: str | None = None
+    length: Length = Length.STANDARD
 
     def to_json(self) -> str:
         return json.dumps(asdict(self))
@@ -63,7 +96,8 @@ class Summary:
             ]
             source = Source(data.get("source", Source.CAPTIONS))
             return cls(
-                topics, str(data["summary"]), data.get("language"), source, data.get("video_language")
+                topics, str(data["summary"]), data.get("language"), source, data.get("video_language"),
+                Length(data.get("length", Length.STANDARD)),
             )
         except (ValueError, KeyError, TypeError) as e:
             raise SummaryError(f"Model returned an unusable summary: {e}") from e
@@ -95,8 +129,6 @@ def _schema(max_topics: int, paragraphs: tuple[int, int]) -> dict:
     return {"type": "object", "properties": properties, "required": list(properties)}
 
 
-WHOLE_SCHEMA = _schema(max_topics=TOTAL_TOPICS, paragraphs=(2, 4))
-MERGE_SCHEMA = _schema(max_topics=0, paragraphs=(2, 4))
 
 
 def _seconds(timestamp: str | None) -> float:
@@ -245,7 +277,7 @@ def _system(settings: Settings) -> str:
         language = f"Write everything in {settings.language}."
     return (
         "You summarize YouTube video transcripts. Reply only with JSON matching the schema. "
-        "Each topic has a short title, a one-line explanation, and a start timestamp "
+        f"Each topic has a short title, {SHAPES[settings.length].explanation_text}, and a start timestamp "
         "copied exactly from one of the bracketed timestamps you were given. Never invent "
         "or round a timestamp. The summary is a list of paragraphs. Leave out sponsor reads, "
         "ads and requests to like or subscribe: they are not what the video is about. "
@@ -287,7 +319,8 @@ def _snap(summary: Summary, blocks: list[str], on_snap: Callable[[int], None]) -
     for topic in summary.topics:
         start = _snap_stamp(topic.start, stamps)
         topics.append(dataclasses.replace(topic, start=start))
-        moved += start != topic.start
+        # Brackets copied around a right timestamp do not count as a wrong one.
+        moved += start != (topic.start or "").strip(" []")
     if moved:
         log.warning(
             "Snapped %d of %d topic timestamps to transcript blocks (%s)",
@@ -305,25 +338,29 @@ def _transcript(title: str | None, blocks: list[str]) -> str:
 
 
 def _whole(title: str | None, blocks: list[str], settings: Settings, client: httpx.Client) -> Summary:
+    shape = SHAPES[settings.length]
     prompt = _transcript(title, blocks) + (
         f"List the key topics in order, covering the whole transcript from {_span(blocks)} "
-        "evenly, not just its beginning. Then write a summary of 2 to 4 short paragraphs."
+        f"evenly, not just its beginning. Then write a summary of {shape.paragraphs_text}."
     )
-    return _chat(prompt, WHOLE_SCHEMA, settings, client)
+    return _chat(prompt, _schema(shape.topics, shape.paragraphs), settings, client)
 
 
 def _part_body(title: str | None, blocks: list[str], max_topics: int, settings: Settings) -> dict:
+    shape = SHAPES[settings.length]
     prompt = _transcript(title, blocks) + (
         f"This is one part of a longer video, from {_span(blocks)}. List its 1 to {max_topics} main "
-        "topics in order, spread across the whole part. Then write one short paragraph."
+        f"topics in order, spread across the whole part. Then write {shape.part_paragraphs_text}."
     )
-    return _body(prompt, _schema(max_topics, paragraphs=(1, 1)), settings)
+    paragraphs = (shape.part_paragraphs, shape.part_paragraphs)
+    return _body(prompt, _schema(max_topics, paragraphs), settings)
 
 
 def _merge(
     title: str | None, chunks: list[list[str]], parts: list[Summary], settings: Settings,
     client: httpx.Client,
 ) -> Summary:
+    shape = SHAPES[settings.length]
     sections = "\n\n".join(
         f"Part {i} ({_span(chunk)}):\n"
         + "\n".join(f"- {t.title}: {t.explanation}" for t in p.topics)
@@ -334,10 +371,10 @@ def _merge(
         f"Video title: {title or 'unknown'}\n\n"
         "These are notes on consecutive parts of one video.\n\n"
         f"{sections}\n\n"
-        "Write a summary of the whole video in 2 to 4 short paragraphs, "
+        f"Write a summary of the whole video in {shape.paragraphs_text}, "
         "covering the beginning, middle and end."
     )
-    merged = _chat(prompt, MERGE_SCHEMA, settings, client)
+    merged = _chat(prompt, _schema(0, shape.paragraphs), settings, client)
     return Summary([t for p in parts for t in p.topics], merged.summary)
 
 
@@ -417,7 +454,9 @@ def summarize(
     if len(chunks) == 1:
         on_progress(Progress(Step.SUMMARIZING))
         return _in_time_order(_snap(_whole(title, chunks[0], settings, client), chunks[0], on_snap))
-    per_part = min(4, max(2, math.ceil(TOTAL_TOPICS / len(chunks))))
+    shape = SHAPES[settings.length]
+    low, high = shape.part_topics
+    per_part = min(high, max(low, math.ceil(shape.topics / len(chunks))))
     parts = []
     for i, chunk in enumerate(chunks, 1):
         on_progress(Progress(Step.SUMMARIZING, i, len(chunks)))

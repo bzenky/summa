@@ -3,6 +3,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from summa import youtube
+from summa.config import Length
 from summa.store import Status, Store
 from summa.youtube import Source
 
@@ -21,7 +22,9 @@ class Queued:
     remaining: int
 
 
-def queue(store: Store, url: str, language: str, source: Source, cookies: Path | None) -> Queued:
+def queue(
+    store: Store, url: str, language: str, source: Source, length: Length, cookies: Path | None
+) -> Queued:
     list_id = youtube.parse_playlist_id(url)
     if list_id is None:
         raise ValueError(f"Not a YouTube playlist link: {url!r}")
@@ -29,7 +32,7 @@ def queue(store: Store, url: str, language: str, source: Source, cookies: Path |
     known = {j.video_id: j.status for j in store.list_jobs()}
     new = [v for v in dict.fromkeys(playlist.video_ids) if known.get(v, Status.FAILED) is Status.FAILED]
     for video_id in new[:CAP]:
-        store.enqueue(f"https://www.youtube.com/watch?v={video_id}", language, source)
+        store.enqueue(f"https://www.youtube.com/watch?v={video_id}", language, source, length)
     return Queued(
         playlist.title,
         queued=min(len(new), CAP),

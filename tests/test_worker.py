@@ -3,7 +3,7 @@ import dataclasses
 import pytest
 
 from summa import worker
-from summa.config import Settings
+from summa.config import Length, Settings
 from summa.progress import Progress, Step
 from summa.store import Source, Status, Store, Task
 from summa.summarize import OllamaUnavailable, Summary, Topic
@@ -426,3 +426,19 @@ def test_a_video_summarized_before_chapters_were_saved_fetches_them_once(store, 
     resummarize(store, settings, job.id, "Spanish")
     done = store.get(job.id)
     assert (len(lookups), done.title, done.chapters) == (1, "Old title", ())
+
+
+def test_job_length_reaches_the_summarizer_and_is_stored(store, settings, monkeypatch):
+    seen = []
+
+    def fake_summarize(segments, title, settings, client, on_progress, **_):
+        seen.append(settings.length)
+        return Summary([Topic("t", "e", "00:00")], "s")
+
+    monkeypatch.setattr(worker.youtube, "fetch_transcript", lambda vid, *_: captions(Segment(0, "hi")))
+    monkeypatch.setattr(worker, "summarize", fake_summarize)
+    store.enqueue(URL, EN, Source.CAPTIONS, Length.SHORT)
+    job = store.claim_next()
+    worker.process(job, store, settings, client=None)
+    assert seen == [Length.SHORT]
+    assert store.get(job.id).summary.length is Length.SHORT

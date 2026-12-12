@@ -4,6 +4,9 @@ export type Status = 'queued' | 'running' | 'done' | 'no_captions' | 'failed';
 
 export type Source = 'captions' | 'audio';
 
+export const LENGTHS = ['short', 'standard', 'detailed'] as const;
+export type Length = (typeof LENGTHS)[number];
+
 export type Task = 'summarize' | 'translate';
 
 export type Step =
@@ -35,6 +38,7 @@ export interface Summary {
   language: string | null;
   source: Source;
   video_language: string | null;
+  length: Length;
 }
 
 export interface Job {
@@ -50,6 +54,7 @@ export interface Job {
   summary: Summary | null;
   model: string | null;
   source: Source;
+  length: Length;
   task: Task;
   cancel_requested: boolean;
   created_at: string;
@@ -95,8 +100,8 @@ export type OllamaState = 'ready' | 'missing' | 'offline';
 
 export const getStatus = () => request<{ model: string; ollama: OllamaState }>('/status');
 
-export const addJob = (url: string, language: string, source: Source) =>
-  request<Job>('/jobs', json({ url, language, source }));
+export const addJob = (url: string, language: string, source: Source, length: Length) =>
+  request<Job>('/jobs', json({ url, language, source, length }));
 
 export interface PlaylistResult {
   title: string | null;
@@ -105,8 +110,8 @@ export interface PlaylistResult {
   remaining: number;
 }
 
-export const addPlaylist = (url: string, language: string, source: Source) =>
-  request<PlaylistResult>('/playlists', json({ url, language, source }));
+export const addPlaylist = (url: string, language: string, source: Source, length: Length) =>
+  request<PlaylistResult>('/playlists', json({ url, language, source, length }));
 
 /** A playlist page link. A video link that also names a playlist summarizes just that video. */
 export function isPlaylistLink(link: string): boolean {
@@ -121,6 +126,7 @@ export function isPlaylistLink(link: string): boolean {
 export interface Requeue {
   language?: string;
   source?: Source;
+  length?: Length;
   translate?: boolean;
 }
 

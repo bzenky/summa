@@ -4,7 +4,7 @@ from fastapi.testclient import TestClient
 
 from summa import app as app_module
 from summa.app import create_app
-from summa.config import Settings
+from summa.config import Length, Settings
 from summa.progress import Progress, Step
 from summa.store import Source, Store
 from summa.summarize import Summary, Topic
@@ -320,3 +320,19 @@ def test_asking_uses_the_transcript_the_summary_was_made_from(client, tmp_path, 
     store.claim_next()
     store.fail(job_id, "boom")
     assert client.post(f"/api/jobs/{job_id}/questions", json={"question": "q?"}).status_code == 201
+
+
+def test_post_and_requeue_set_the_length(client, tmp_path):
+    created = client.post("/api/jobs", json={"url": "https://youtu.be/aaaaaaaaaaa", "length": "short"})
+    assert created.json()["length"] == "short"
+    assert client.post("/api/jobs", json={"url": "https://youtu.be/bbbbbbbbbbb"}).json()["length"] == "standard"
+    assert client.post("/api/jobs", json={"url": "https://youtu.be/ccccccccccc", "length": "huge"}).status_code == 422
+
+
+def test_translate_keeps_the_summary_length(client, tmp_path):
+    summary = Summary([Topic("t", "e", "00:05")], "s", "English")
+    job_id = finish_job(client, tmp_path, lambda s, i: s.finish(i, summary, "m"))
+    body = {"language": "French", "length": "detailed", "translate": True}
+    assert client.post(f"/api/jobs/{job_id}/requeue", json=body).status_code == 400
+    resummarize = client.post(f"/api/jobs/{job_id}/requeue", json={"length": "detailed"})
+    assert (resummarize.json()["task"], resummarize.json()["length"]) == ("summarize", "detailed")

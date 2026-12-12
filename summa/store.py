@@ -7,6 +7,7 @@ from datetime import UTC, datetime
 from enum import StrEnum
 from pathlib import Path
 
+from summa.config import Length
 from summa.progress import Progress
 from summa.summarize import Summary
 from summa.youtube import Chapter, Metadata, Source, Transcript, parse_video_id
@@ -40,6 +41,7 @@ CREATE TABLE IF NOT EXISTS jobs (
     result_json TEXT,
     model TEXT,
     source TEXT NOT NULL DEFAULT 'captions',
+    length TEXT NOT NULL DEFAULT 'standard',
     task TEXT NOT NULL DEFAULT 'summarize',
     transcript_json TEXT,
     parts_json TEXT,
@@ -87,6 +89,7 @@ class Job:
     summary: Summary | None
     model: str | None
     source: Source
+    length: Length
     task: Task
     cancel_requested: bool
     created_at: str
@@ -112,6 +115,7 @@ class Job:
             summary=Summary.from_json(raw) if raw else None,
             model=row["model"],
             source=Source(row["source"]),
+            length=Length(row["length"]),
             task=Task(row["task"]),
             cancel_requested=bool(row["cancel_requested"]),
             created_at=row["created_at"],
@@ -137,6 +141,8 @@ class Store:
                     conn.execute(f"ALTER TABLE jobs ADD COLUMN {column} TEXT")
             if "source" not in columns:
                 conn.execute("ALTER TABLE jobs ADD COLUMN source TEXT NOT NULL DEFAULT 'captions'")
+            if "length" not in columns:
+                conn.execute("ALTER TABLE jobs ADD COLUMN length TEXT NOT NULL DEFAULT 'standard'")
             if "task" not in columns:
                 conn.execute("ALTER TABLE jobs ADD COLUMN task TEXT NOT NULL DEFAULT 'summarize'")
             if "cancel_requested" not in columns:
@@ -164,31 +170,36 @@ class Store:
         row = conn.execute(sql, args).fetchone()
         return Job.from_row(row) if row else None
 
-    def enqueue(self, url: str, language: str, source: Source = Source.CAPTIONS) -> Job:
+    def enqueue(
+        self, url: str, language: str, source: Source = Source.CAPTIONS,
+        length: Length = Length.STANDARD,
+    ) -> Job:
         video_id = parse_video_id(url)
         now = _now()
+        choice = (language, source, length)
+        changed = "(language IS NOT ? OR source IS NOT ? OR length IS NOT ?)"
         with self._conn() as conn:
             conn.execute("BEGIN IMMEDIATE")
             conn.execute(
-                "INSERT INTO jobs(video_id, url, status, language, source, created_at, updated_at) "
-                "VALUES(?, ?, 'queued', ?, ?, ?, ?) ON CONFLICT(video_id) DO NOTHING",
-                (video_id, url.strip(), language, source, now, now),
+                "INSERT INTO jobs(video_id, url, status, language, source, length, created_at, updated_at) "
+                "VALUES(?, ?, 'queued', ?, ?, ?, ?, ?) ON CONFLICT(video_id) DO NOTHING",
+                (video_id, url.strip(), *choice, now, now),
             )
             conn.execute(
                 "UPDATE jobs SET status='queued', task='summarize', error=NULL, language=?, source=?, "
-                "updated_at=? WHERE video_id=? AND status='failed'",
-                (language, source, now, video_id),
+                "length=?, updated_at=? WHERE video_id=? AND status='failed'",
+                (*choice, now, video_id),
             )
             conn.execute(
-                "UPDATE jobs SET task='summarize', language=?, source=?, updated_at=? "
-                "WHERE video_id=? AND status='queued' AND (language IS NOT ? OR source IS NOT ?)",
-                (language, source, now, video_id, language, source),
+                "UPDATE jobs SET task='summarize', language=?, source=?, length=?, updated_at=? "
+                f"WHERE video_id=? AND status='queued' AND {changed}",
+                (*choice, now, video_id, *choice),
             )
             conn.execute(
                 "UPDATE jobs SET status='queued', task='summarize', error=NULL, progress=NULL, "
-                "language=?, source=?, updated_at=? WHERE video_id=? AND status IN ('done', 'no_captions') "
-                "AND (language IS NOT ? OR source IS NOT ?)",
-                (language, source, now, video_id, language, source),
+                "language=?, source=?, length=?, updated_at=? WHERE video_id=? "
+                f"AND status IN ('done', 'no_captions') AND {changed}",
+                (*choice, now, video_id, *choice),
             )
             return self._one(conn, "SELECT * FROM jobs WHERE video_id=?", video_id)
 
@@ -278,12 +289,14 @@ class Store:
         if job.summary:
             status, error = Status.DONE, None
             language, source = job.summary.language or job.language, job.summary.source
+            length = job.summary.length
         else:
-            status, error, language, source = Status.FAILED, "Cancelled", job.language, job.source
+            status, error = Status.FAILED, "Cancelled"
+            language, source, length = job.language, job.source, job.length
         conn.execute(
-            "UPDATE jobs SET status=?, error=?, language=?, source=?, progress=NULL, "
+            "UPDATE jobs SET status=?, error=?, language=?, source=?, length=?, progress=NULL, "
             "cancel_requested=0, updated_at=? WHERE id=?",
-            (status, error, language, source, _now(), job.id),
+            (status, error, language, source, length, _now(), job.id),
         )
 
     def recover(self) -> None:
@@ -305,16 +318,19 @@ class Store:
         language: str | None = None,
         source: Source | None = None,
         task: Task = Task.SUMMARIZE,
+        length: Length | None = None,
     ) -> Job | None:
         with self._conn() as conn:
             return self._one(
                 conn,
                 "UPDATE jobs SET status='queued', task=?, error=NULL, progress=NULL, "
-                "language=COALESCE(?, language), source=COALESCE(?, source), updated_at=? "
+                "language=COALESCE(?, language), source=COALESCE(?, source), "
+                "length=COALESCE(?, length), updated_at=? "
                 "WHERE id=? AND status IN ('done', 'failed', 'no_captions') RETURNING *",
                 task,
                 language,
                 source,
+                length,
                 _now(),
                 job_id,
             )

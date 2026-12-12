@@ -1,10 +1,17 @@
 import os
 from dataclasses import dataclass
+from enum import StrEnum
 from pathlib import Path
 
 # summarize keeps 3,000 tokens of the window for the answer and instructions and fills
 # the rest with transcript. Below this, too little transcript fits to summarize well.
 MIN_NUM_CTX = 4096
+
+
+class Length(StrEnum):
+    SHORT = "short"
+    STANDARD = "standard"
+    DETAILED = "detailed"
 
 
 def _int(name: str, default: int | None) -> int | None:
@@ -24,6 +31,7 @@ class Settings:
     model: str
     num_ctx: int
     language: str
+    length: Length = Length.STANDARD
     num_gpu: int | None = None
     whisper_model: str = "small"
     ollama_timeout_s: int = 600

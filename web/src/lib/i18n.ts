@@ -11,6 +11,8 @@ const en = {
   sameAsVideo: 'Same as the video',
   summaryLanguage: 'Summary language',
   transcriptSource: 'Transcript source',
+  summaryLength: 'Summary length',
+  lengths: { short: 'Short', standard: 'Standard', detailed: 'Detailed' },
   audioNote: 'Transcribes on this computer. Slower than captions, about 20 minutes per hour of video.',
   cannotReachServer: 'Cannot reach the summa server',
   uiLanguage: 'Interface language',
@@ -147,6 +149,8 @@ const ptBR: Messages = {
   sameAsVideo: 'Igual ao vídeo',
   summaryLanguage: 'Idioma do resumo',
   transcriptSource: 'Origem da transcrição',
+  summaryLength: 'Tamanho do resumo',
+  lengths: { short: 'Curto', standard: 'Padrão', detailed: 'Detalhado' },
   audioNote:
     'Transcreve neste computador. Mais lento que as legendas, cerca de 20 minutos por hora de vídeo.',
   cannotReachServer: 'Não foi possível conectar ao servidor do summa',

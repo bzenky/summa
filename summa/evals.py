@@ -36,6 +36,8 @@ class Score:
     seconds: float
     parts: int
     topics: int
+    # Words in the summary paragraphs and in all topic explanations.
+    words: int
     snaps: int
     largest_gap_s: float
     # None when the video has no chapters long enough to score.
@@ -116,6 +118,7 @@ def evaluate(
         seconds=round(seconds, 1),
         parts=parts,
         topics=len(summary.topics),
+        words=len(summary.summary.split()) + sum(len(t.explanation.split()) for t in summary.topics),
         snaps=snaps,
         largest_gap_s=largest_gap(summary, end_s),
         chapters_covered=coverage[0] if coverage else None,
@@ -163,6 +166,7 @@ def save(results: Sequence[VideoResult], settings: Settings, label: str, directo
         "commit": _commit(),
         "model": settings.model,
         "num_ctx": settings.num_ctx,
+        "length": settings.length,
         "videos": [
             {
                 "video_id": r.video_id, "title": r.title, "score": asdict(r.score),
@@ -205,11 +209,11 @@ def cells(score: dict) -> list[str]:
     )
     return [
         _duration(score["seconds"]), str(score["parts"]), str(score["topics"]),
-        str(score["snaps"]), _duration(score["largest_gap_s"]), chapters,
+        str(score.get("words", "-")), str(score["snaps"]), _duration(score["largest_gap_s"]), chapters,
     ]
 
 
-HEADERS = ["time", "parts", "topics", "snaps", "gap", "chapters"]
+HEADERS = ["time", "parts", "topics", "words", "snaps", "gap", "chapters"]
 
 
 def table(rows: Sequence[tuple[str, list[str]]]) -> str:

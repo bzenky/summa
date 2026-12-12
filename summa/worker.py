@@ -17,7 +17,7 @@ class Cancelled(Exception):
 
 def process(job: Job, store: Store, settings: Settings, client: httpx.Client) -> None:
     language = job.language or settings.language
-    settings = dataclasses.replace(settings, language=language)
+    settings = dataclasses.replace(settings, language=language, length=job.length)
 
     def progress(update: Progress) -> None:
         if store.cancel_requested(job.id):
@@ -50,7 +50,8 @@ def process(job: Job, store: Store, settings: Settings, client: httpx.Client) ->
         if store.cancel_requested(job.id):
             raise Cancelled
         summary = dataclasses.replace(
-            summary, language=language, source=job.source, video_language=transcript.language
+            summary, language=language, source=job.source, video_language=transcript.language,
+            length=job.length,
         )
         store.finish(job.id, summary, settings.model)
     except Cancelled:

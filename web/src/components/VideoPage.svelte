@@ -1,6 +1,16 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { ApiError, deleteJob, getJob, requeueJob, type Job, type Requeue, type Source } from '../lib/api';
+  import {
+    ApiError,
+    deleteJob,
+    getJob,
+    LENGTHS,
+    requeueJob,
+    type Job,
+    type Length,
+    type Requeue,
+    type Source,
+  } from '../lib/api';
   import { formatDate, formatDuration, jobTitle, shownLanguage, timestampToSeconds } from '../lib/format';
   import { copyMarkdown, copyRich } from '../lib/export';
   import { isActiveStatus, startPolling, type Poller } from '../lib/poll';
@@ -20,6 +30,7 @@
   let player = $state<Player>();
   let target = $state('');
   let targetSource = $state<Source | null>(null);
+  let targetLength = $state<Length | null>(null);
   let playhead = $state<number | null>(null);
   let copied = $state<'rich' | 'markdown' | 'failed' | null>(null);
   let copiedTimer: ReturnType<typeof setTimeout> | undefined;
@@ -49,7 +60,8 @@
       !!target &&
       target !== AUTO_LANGUAGE &&
       target !== language &&
-      targetSource === job.summary.source,
+      targetSource === job.summary.source &&
+      targetLength === job.summary.length,
   );
   const starts = $derived(job?.summary?.topics.map((t) => timestampToSeconds(t.start)) ?? []);
   // The topic being played: the last one that starts at or before the playhead.
@@ -84,6 +96,7 @@
         job = j;
         target ||= shownLanguage(j) ?? '';
         targetSource ??= j.summary?.source ?? j.source;
+        targetLength ??= j.summary?.length ?? j.length;
         view = 'ready';
       },
       (error) => {
@@ -207,6 +220,11 @@
               <option value="captions">{t.video.fromCaptions}</option>
               <option value="audio">{t.video.transcribeAudio}</option>
             </select>
+            <select aria-label={t.summaryLength} bind:value={targetLength} disabled={busy || active}>
+              {#each LENGTHS as value (value)}
+                <option {value}>{t.lengths[value]}</option>
+              {/each}
+            </select>
             {#if canTranslate}
               <button
                 type="button"
@@ -219,7 +237,11 @@
             {/if}
             <button
               type="button"
-              onclick={() => requeue({ language: target, source: targetSource ?? undefined })}
+              onclick={() => requeue({
+                  language: target,
+                  source: targetSource ?? undefined,
+                  length: targetLength ?? undefined,
+                })}
               disabled={busy || active || !target}
             >
               {canTranslate ? t.video.resummarizeFromScratch : t.video.resummarize}

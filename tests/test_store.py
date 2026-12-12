@@ -4,6 +4,7 @@ from contextlib import closing
 import pytest
 
 from summa.progress import Progress, Step
+from summa.config import Length
 from summa.store import Source, Status, Store
 from summa.summarize import Summary, Topic
 from summa.youtube import Segment, Track, Transcript
@@ -358,3 +359,28 @@ def test_saved_parts_read_back_until_the_job_finishes(store):
     store.claim_next()
     store.finish(job.id, SUMMARY, "m")
     assert store.parts(job.id) == {}
+
+
+def test_resubmitting_a_finished_video_at_another_length_requeues_it(store):
+    job = store.enqueue(A, EN)
+    store.claim_next()
+    store.finish(job.id, SUMMARY, "m")
+    assert store.enqueue(A, EN, Source.CAPTIONS, Length.STANDARD).status is Status.DONE
+    again = store.enqueue(A, EN, Source.CAPTIONS, Length.SHORT)
+    assert (again.status, again.length, again.summary) == (Status.QUEUED, Length.SHORT, SUMMARY)
+
+
+def test_requeue_sets_length_when_given_and_keeps_it_otherwise(store):
+    job = store.enqueue(A, EN)
+    store.fail(job.id, "boom")
+    assert store.requeue(job.id, length=Length.DETAILED).length is Length.DETAILED
+    store.fail(job.id, "boom")
+    assert store.requeue(job.id, PT).length is Length.DETAILED
+
+
+def test_cancelling_a_resummarize_restores_the_length_of_the_summary(store):
+    job = store.enqueue(A, EN, Source.CAPTIONS, Length.SHORT)
+    store.claim_next()
+    store.finish(job.id, Summary([], "s", EN, length=Length.SHORT), "m")
+    store.requeue(job.id, length=Length.DETAILED)
+    assert store.request_cancel(job.id).length is Length.SHORT

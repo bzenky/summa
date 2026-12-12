@@ -109,7 +109,7 @@ summa list          # list saved videos
 summa show ID       # print a summary
 ```
 
-`run` and `add` take `--lang LANGUAGE` (or `--lang auto` for the video's language). Without the service, `summa` is not on your PATH, so use `.venv/bin/summa` (`.venv\Scripts\summa` on Windows).
+`run` and `add` take `--lang LANGUAGE` (or `--lang auto` for the video's language) and `--length short|standard|detailed`. Short is one paragraph and about 5 topics, Standard is 2 to 4 paragraphs and about 12 topics, and Detailed is 4 to 6 paragraphs with longer topic explanations. The web page has the same choice next to the language. Without the service, `summa` is not on your PATH, so use `.venv/bin/summa` (`.venv\Scripts\summa` on Windows).
 
 ### Compare changes with `summa eval`
 
@@ -126,11 +126,12 @@ summa eval --compare before after  # each score as before → after
 | time | how long summarizing took |
 | parts | requests a long video was split into |
 | topics | topics in the summary |
+| words | words in the summary and the topic explanations |
 | snaps | topic timestamps the model got wrong, which summa moved onto the transcript |
 | gap | the longest stretch of the video with no topic |
 | chapters | for videos with chapters, how many got a topic of their own |
 
-The transcripts come from summa's database, and each run is saved with its summaries in `evals/` next to it (`~/.local/share/summa/evals/`). Nothing goes to YouTube, except a one-time chapter lookup for videos summarized before summa stored chapters. A full run summarizes every saved video, so it can take a while. `--video ID` runs only some of them, and `--ignore-chapters` splits long videos evenly to measure what chapters change.
+The transcripts come from summa's database, and each run is saved with its summaries in `evals/` next to it (`~/.local/share/summa/evals/`). Nothing goes to YouTube, except a one-time chapter lookup for videos summarized before summa stored chapters. A full run summarizes every saved video, so it can take a while. `--video ID` runs only some of them, `--length` summarizes at another length, and `--ignore-chapters` splits long videos evenly to measure what chapters change.
 
 Each run asks Ollama with a fixed seed, so most of the difference between two runs comes from what you changed. Runs are still not perfectly repeatable, especially after Ollama restarts, so treat a change of one topic or one chapter on a single video as noise. A video your change can't affect shows how much noise there is.
 

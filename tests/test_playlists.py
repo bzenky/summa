@@ -3,7 +3,7 @@ from fastapi.testclient import TestClient
 
 from summa import cli, playlists, youtube
 from summa.app import create_app
-from summa.config import Settings
+from summa.config import Length, Settings
 from summa.store import Source, Status, Store
 from summa.summarize import Summary
 
@@ -58,10 +58,10 @@ def listing(monkeypatch):
 
 def test_queue_caps_each_paste_and_the_next_paste_continues(tmp_path, listing):
     store = Store(tmp_path / "s.db")
-    first = playlists.queue(store, LIST, "English", Source.CAPTIONS, None)
+    first = playlists.queue(store, LIST, "English", Source.CAPTIONS, Length.STANDARD, None)
     assert first == playlists.Queued("Talks", queued=25, skipped=0, remaining=5)
     assert [j.video_id for j in reversed(store.list_jobs())] == IDS[:25]
-    second = playlists.queue(store, LIST, "English", Source.CAPTIONS, None)
+    second = playlists.queue(store, LIST, "English", Source.CAPTIONS, Length.STANDARD, None)
     assert second == playlists.Queued("Talks", queued=5, skipped=25, remaining=0)
 
 
@@ -73,7 +73,7 @@ def test_queue_skips_known_videos_but_retries_failed_ones(tmp_path, listing):
     store.claim_next()
     store.finish(done.id, Summary([], "s"), "m")
     store.fail(failed.id, "boom")
-    result = playlists.queue(store, LIST, "English", Source.AUDIO, None)
+    result = playlists.queue(store, LIST, "English", Source.AUDIO, Length.STANDARD, None)
     assert (result.queued, result.skipped) == (25, 1)
     # A summarized video is left as it is, even in another language.
     assert store.get(done.id).language == "Spanish"
