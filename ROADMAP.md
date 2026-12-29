@@ -1,9 +1,10 @@
 # Roadmap
 
-What could come next for summa, grouped by kind. Sizes are rough: S is an afternoon, M a few days, L a week or more. Last reviewed on 2026-12-09 against `cf6cb50`.
+What could come next for summa, grouped by kind. Sizes are rough: S is an afternoon, M a few days, L a week or more. Last reviewed on 2026-12-29 against `35bdc1c`.
 
 ## Done recently
 
+- **Summary length.** Short, Standard or Detailed, chosen when adding a video or re-summarizing, and with `--length` in the CLI (`35bdc1c`).
 - **Chapters split long videos.** Summary parts end at YouTube chapter boundaries (`98dff93`), and `summa eval` scores how many chapters get a topic (`18025e1`).
 - **Playlists.** Pasting a playlist link queues its videos, 25 per paste (`cf6cb50`).
 
@@ -73,13 +74,13 @@ On a video too long for one request, `answer()` in `summa/summarize.py` asks eve
 
 Show which part is being read ("part 3 of 6"), as summarizing already does, or stream the answer.
 
-### Transcribe on the GPU (S)
-
-`summa/transcribe.py` runs faster-whisper on the CPU (it already skips silence). Use CUDA when it is available.
-
 ### Parallel part calls (M, opt-in, last)
 
 Ollama must be started with `OLLAMA_NUM_PARALLEL`, each slot takes another context's worth of VRAM, and the gain on one consumer GPU is small.
+
+## Decided against
+
+- **Transcribe on the GPU.** Measured on 2026-12-12 with a GTX 1050 Ti and an 18-minute video: 1m46s on the GPU against 3m05s on the CPU, about 15% off the whole job. Whisper would share 4 GB of VRAM with Ollama and needs about 2 GB of CUDA libraries. Worth measuring again on different hardware.
 
 ## Suggested order
 
