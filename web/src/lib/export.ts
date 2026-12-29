@@ -64,3 +64,20 @@ export async function copyRich(job: Done): Promise<void> {
 }
 
 export const copyMarkdown = (job: Done) => navigator.clipboard.writeText(toMarkdown(job));
+
+/** The title, without the characters that file systems and Obsidian links refuse. */
+function fileName(job: Done): string {
+  const title = jobTitle(job)
+    .replace(/[\\/:*?"<>|#^[\]\p{Cc}]/gu, ' ')
+    .replace(/\s+/g, ' ')
+    .replace(/^[. ]+/, '');
+  return `${Array.from(title).slice(0, 80).join('').trim() || job.video_id}.md`;
+}
+
+export function downloadMarkdown(job: Done): void {
+  const link = document.createElement('a');
+  link.href = URL.createObjectURL(new Blob([`${toMarkdown(job)}\n`], { type: 'text/markdown' }));
+  link.download = fileName(job);
+  link.click();
+  URL.revokeObjectURL(link.href);
+}

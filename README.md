@@ -17,6 +17,7 @@
 - Re-summarize a video after changing the model, prompts or language. summa keeps each video's captions and audio transcript, so a re-summarize reads them from disk instead of YouTube, unless the new language has its own caption track.
 - Ask a question about a video in the **Ask** tab. The model answers from the transcript and links each part of the answer to its moment in the video. Questions and answers are saved with the video. A long video is asked in parts and the answers are combined, so an answer about an hour-long video can take a few minutes.
 - Translate a summary into another language without re-reading the video. Topics and timestamps stay the same.
+- Copy a summary as formatted text or Markdown, or download it as a `.md` file whose timestamps link to YouTube.
 - Cancel a video while it waits or runs. A cancelled re-summarize keeps the previous summary.
 - No captions? Transcribe the audio on your CPU with [faster-whisper](https://github.com/SYSTRAN/faster-whisper). The first run downloads the speech model.
 

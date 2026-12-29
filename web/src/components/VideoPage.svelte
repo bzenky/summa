@@ -12,7 +12,7 @@
     type Source,
   } from '../lib/api';
   import { formatDate, formatDuration, jobTitle, shownLanguage, timestampToSeconds } from '../lib/format';
-  import { copyMarkdown, copyRich } from '../lib/export';
+  import { copyMarkdown, copyRich, downloadMarkdown } from '../lib/export';
   import { isActiveStatus, startPolling, type Poller } from '../lib/poll';
   import { t } from '../lib/i18n';
   import { AUTO_LANGUAGE, languageLabel } from '../lib/languages';
@@ -327,6 +327,9 @@
               <button type="button" onclick={() => copy('markdown')}>
                 {copied === 'markdown' ? t.video.copied : t.video.copyMarkdown}
               </button>
+              <button type="button" onclick={() => job?.summary && downloadMarkdown({ ...job, summary: job.summary })}>
+                {t.video.download}
+              </button>
             </div>
           {/if}
           <span class="sr-only" role="status">
@@ -454,6 +457,7 @@
 
   .copy {
     display: flex;
+    flex-wrap: wrap;
     gap: 0.4rem;
   }
 
@@ -461,6 +465,7 @@
     padding: 0.25rem 0.75rem;
     font-size: 0.85rem;
     min-width: 4.5rem;
+    white-space: nowrap;
   }
 
   .sr-only {
