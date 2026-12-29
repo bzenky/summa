@@ -1,9 +1,10 @@
 # Roadmap
 
-What could come next for summa, grouped by kind. Sizes are rough: S is an afternoon, M a few days, L a week or more. Last reviewed on 2026-12-29 against `35bdc1c`.
+What could come next for summa, grouped by kind. Sizes are rough: S is an afternoon, M a few days, L a week or more. Last reviewed on 2026-12-29 against `b10ab5f`.
 
 ## Done recently
 
+- **Save a summary as a file.** **Download .md** next to Copy saves the Markdown, with timestamped YouTube links (`b10ab5f`).
 - **Summary length.** Short, Standard or Detailed, chosen when adding a video or re-summarizing, and with `--length` in the CLI (`35bdc1c`).
 - **Chapters split long videos.** Summary parts end at YouTube chapter boundaries (`98dff93`), and `summa eval` scores how many chapters get a topic (`18025e1`).
 - **Playlists.** Pasting a playlist link queues its videos, 25 per paste (`cf6cb50`).
@@ -23,18 +24,6 @@ Model, context window, GPU use, Whisper model and default language can only be s
 Settings would be saved in SQLite, with the environment variables as defaults. When Ollama is down, the panel shows the current value and how to start it. Pulling new models from the UI comes later.
 
 Touches: `summa/config.py`, `summa/store.py`, `summa/app.py`, a new settings component in `web/src/components/`.
-
-### Chapter titles as topic hints (S)
-
-Chapters now decide where parts are cut, but their titles are not passed to the model. Giving it each part's chapter titles should make topic titles match the creator's own sections. Measure it with `summa eval --compare`.
-
-Touches: `summa/summarize.py`.
-
-### Save a summary as a file (S)
-
-Markdown and rich copy to the clipboard already exist (`web/src/lib/export.ts`). Add a download as a `.md` file with timestamped YouTube links, ready to drop into an Obsidian vault.
-
-Touches: `web/src/lib/export.ts`, `web/src/components/VideoPage.svelte`.
 
 ## Bigger features
 
@@ -81,9 +70,9 @@ Ollama must be started with `OLLAMA_NUM_PARALLEL`, each slot takes another conte
 ## Decided against
 
 - **Transcribe on the GPU.** Measured on 2026-12-12 with a GTX 1050 Ti and an 18-minute video: 1m46s on the GPU against 3m05s on the CPU, about 15% off the whole job. Whisper would share 4 GB of VRAM with Ollama and needs about 2 GB of CUDA libraries. Worth measuring again on different hardware.
+- **Chapter titles as topic hints.** Tried with two prompt wordings on 2026-12-29. `qwen2.5:7b` mostly copied the titles as topic titles, one video with 9 chapters went from 12 topics to 9, and Portuguese summaries of English videos got some English titles. Worth trying again with another model, with `SUMMA_LANGUAGE` set to the language you read.
 
 ## Suggested order
 
 1. Settings in the web UI.
 2. Ask only the relevant parts, and bigger summarize parts, together.
-3. Chapter titles as topic hints.
